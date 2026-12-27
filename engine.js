@@ -17,7 +17,7 @@ const PLAIN1 = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ł: "l", đ: "d" };
 const flat = s => String(s ?? "").replace(/[ßæœøłđ]/gi, c => { const x = PLAIN1[c.toLowerCase()] || c; return c === c.toLowerCase() ? x : cap(x) }).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s/g, " ");
 const plain = s => flat(s).toUpperCase().replace(/&/g, "AND").replace(/[^A-Z]/g, "");
 const clean = s => flat(s).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
-const cap = s => s[0].toUpperCase() + s.slice(1);
+const cap = s => s[0].toUpperCase() + s.slice(1), ended = s => /[.!?]$/.test(s) ? s : s + "."; // "What Are You Doing?" has its own mark
 const plural = (n, w, ws) => n + " " + (n === 1 ? w : ws || w + "s");
 const NUM = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 /* Saved data keeps its first prefix, so progress from the first version carries over. */
@@ -118,9 +118,17 @@ const stayUp = () => { if (!navigator.wakeLock) return; clearTimeout(NAP); NAP =
 for (const e of ["touchend", "click", "keydown"]) addEventListener(e, () => document.body.dataset.view === "play" ? stayUp() : doze(), true); // Safari only says yes as a finger lifts
 
 /* When something new appears under a finger, the second half of a double tap mustn't press it. So for a moment after every change
-   buttons don't answer. A redraw of the same keys doesn't count, and quick typing is never slowed down. */
-let STILL = 0; const settle = (ms = 350) => { STILL = Math.max(STILL, performance.now() + ms) }, tooSoon = () => performance.now() < STILL;
-addEventListener("click", e => { if (e.isTrusted && tooSoon() && e.target.closest?.("button,a,label,input,select,summary")) { e.preventDefault(); e.stopImmediatePropagation() } }, true);
+   buttons don't answer. A redraw of the same keys doesn't count, and quick typing is never slowed down. When only the panel changes
+   the buttons at the top stay put, so they go on answering; and when nobody has tapped for a while, nothing can be half of a double
+   tap and the moment is much shorter. It starts when the change is on the screen: a phone can take half a second to draw something
+   the first time. A press that began too soon doesn't count when the finger lifts, except on the keys. */
+let HIT = 0, EARLY = -1e4; const HOLDS = new Set(), settle = (ms = 350, panelOnly) => {
+  const t = performance.now(), d = panelOnly && t - HIT > 700 ? 180 : ms, h = { end: t + 1500, all: !panelOnly }; for (const x of HOLDS) if (x.end <= t) HOLDS.delete(x);
+  HOLDS.add(h); requestAnimationFrame(() => setTimeout(() => h.end = performance.now() + d))
+}, tooSoon = e => { const t = performance.now(), bar = e?.closest?.("#bar"); for (const h of HOLDS) if (h.end > t && (h.all || !bar)) return true; return false };
+for (const e of ["pointerdown", "pointerup", "click", "keydown"]) addEventListener(e, () => HIT = performance.now(), true);
+addEventListener("pointerdown", e => EARLY = tooSoon(e.target) && !e.target.closest?.(".kb") ? performance.now() : -1e4, true); addEventListener("keydown", () => EARLY = -1e4, true);
+addEventListener("click", e => { if (e.isTrusted && (performance.now() - EARLY < 1000 || tooSoon(e.target)) && e.target.closest?.("button,a,label,input,select,summary")) { e.preventDefault(); e.stopImmediatePropagation() } }, true);
 const TOUCH = matchMedia("(pointer:coarse)").matches;
 
 /* ---------- timers that all stop when a game is left ---------- */
@@ -172,10 +180,12 @@ const rig = {
 };
 
 /* ---------- the board ---------- */
-function wrap(t) {
+/* size: how big the letters come out for so many across and so many lines, where a board is small enough for that to come first */
+function wrap(t, size) {
   const w = []; let s = 0;
   t.split(" ").forEach(x => { w.push([s, s + x.length]); s += x.length + 1 });
   const fit = m => { const L = []; for (const [a, b] of w) { const l = L[L.length - 1]; if (l && b - l[0] <= m) l[1] = b; else L.push([a, b]) } return L };
+  if (size) { let top = 0, best = null; for (let m = Math.max(...w.map(x => x[1] - x[0])); m <= 24; m++) { const L = fit(m), z = size(Math.max(...L.map(l => l[1] - l[0])), L.length); if (z > top) { top = z; best = L } } if (best) return best }
   for (let k = 1; k <= 4; k++) for (let m = Math.max(...w.map(x => x[1] - x[0])); m <= 12; m++) { const L = fit(m); if (L.length <= k) return L }
   return fit(13)
 }
@@ -189,10 +199,10 @@ function mkBoard(el) {
     o.vis = new Set([...t].flatMap((ch, i) => !isL(ch) || called.includes(ch) ? [i] : []));
     let h;
     if (p.cells) {
-      const R = Math.max(...p.cells.map(c => c[0])) + 1, C = Math.max(...p.cells.map(c => c[1])) + 1; el.style.setProperty("--n", Math.max(10, C)); el.style.setProperty("--l", R * 1.14);
+      const R = Math.max(...p.cells.map(c => c[0])) + 1, C = Math.max(...p.cells.map(c => c[1])) + 1; el.style.setProperty("--n", Math.max(10, C)); el.style.setProperty("--l", R * 1.14); el.style.setProperty("--r", R);
       h = `<div class="lines grid" data-rows="${R}" data-cols="${C}" style="--c:${C}">${p.cells.map(([r, c], i) => `<i class="tl" data-i="${i}" data-r="${r}" data-c="${c}" style="grid-area:${r + 1}/${c + 1};--k:${c + r}"></i>`).join("")}</div>`
     } else {
-      const L = wrap(t); el.style.setProperty("--n", Math.max(9, ...L.map(l => l[1] - l[0]))); el.style.setProperty("--l", L.length * 1.42);
+      const L = wrap(t, o.size); el.style.setProperty("--n", Math.max(9, ...L.map(l => l[1] - l[0]))); el.style.setProperty("--l", L.length * 1.42); el.style.setProperty("--r", L.length);
       h = `<div class="lines">${L.map(([a, b], r) => `<div class="ln">${[...t.slice(a, b)].map((ch, j) => ch === " " ? '<i class="sp"></i>' : `<i class="tl" data-i="${a + j}" style="--k:${j + r}"></i>`).join("")}</div>`).join("")}</div>`
     }
     el.innerHTML = h + `<div class="cat"><span></span>${el.id === "board" ? '<b id="sec"></b>' : ""}</div>`; el.querySelector(".cat span").textContent = p.c; o.tl = {}; el.querySelectorAll(".tl").forEach(e => o.tl[e.dataset.i] = e); o.paint()
@@ -219,15 +229,16 @@ function mkBoard(el) {
   const gap = k => { const W = o.path, empty = k => o.blanks.includes(W[k]) && !o.g[W[k]], all = W.map((_, i) => i).filter(empty); return all.find(i => i >= k) ?? all[0] ?? -1 }, aim = k => { if (k >= 0) { o.here = k; o.cur = o.path[k] } };
   o.start = whole => { o.g = {}; o.fill = true; o.blanks = o.hidden(); o.path = o.p.at ? o.p.at.flat() : [...o.t].flatMap((c, i) => isL(c) ? [i] : []); o.wd = o.p.at ? o.p.at.flatMap((w, n) => w.map(() => n)) : []; o.cur = -1; o.here = o.pos = 0; o.raw = ""; o.did = []; o.fix = 0; o.whole = whole ?? o.whole; aim(gap(0)); o.paint() };
   o.type = L => {
-    if (o.cur < 0) return; const T = o.t, W = o.path, i = W[o.pos], was = [o.pos, o.here], shown = i => !o.blanks.includes(i), next = k => { o.did.push([...was, -1]); o.pos = k; aim(gap(k)); o.paint() }; if (o.raw != null) o.raw += L;
+    if (o.cur < 0) return; const T = o.t, W = o.path, i = W[o.pos], was = [o.pos, o.here], heard = o.raw?.length, shown = i => !o.blanks.includes(i), next = k => { o.did.push([...was, -1, heard]); o.pos = k; aim(gap(k)); o.paint() }; if (o.raw != null) o.raw += L;
     if (i != null && (shown(i) ? T[i] === L : i !== o.cur && o.g[i] === L)) return next(o.pos + 1);
     /* a called letter can't be missing, so somebody is typing everything and has lost step: go on after the next one that shows */
     if (o.whole && [...o.vis].some(j => T[j] === L)) { const k = W.findIndex((j, k) => k >= o.pos && T[j] === L && shown(j)); return next(k < 0 ? o.pos : k + 1) }
-    const k = o.cur; o.did.push([...was, k, o.g[k]]); o.g[k] = L; o.pos = o.here + 1; aim(gap(o.pos)); o.paint()
+    const k = o.cur, last = [...o.did].reverse().find(x => x[2] >= 0); if (!o.g[k] || last?.[2] !== k) o.did.push([...was, k, heard]); o.g[k] = L; o.pos = o.here + 1; aim(gap(o.pos)); o.paint()
   };
+  /* Every tap on Erase clears a tile, the last one that was filled, along with the letters that were only stepped over since */
   o.del = () => {
-    const x = o.did.pop(); if (o.raw) o.raw = o.raw.slice(0, -1); if (x) { o.pos = x[0]; aim(x[1]); if (x[2] >= 0) { if (x[3]) o.g[x[2]] = x[3]; else delete o.g[x[2]] } }
-    else if (o.g[o.cur]) delete o.g[o.cur]; else { for (let k = o.here - 1; k >= 0; k--) if (o.blanks.includes(o.path[k])) { aim(k); delete o.g[o.cur]; break } o.pos = o.here } o.paint()
+    let x, y; while ((x = o.did.pop()) && x[2] < 0) y = x; const z = x || y; if (z) { o.pos = z[0]; aim(z[1]); if (o.raw != null) o.raw = o.raw.slice(0, z[3]) }
+    if (x) delete o.g[x[2]]; else if (o.g[o.cur]) delete o.g[o.cur]; else { for (let k = o.here - 1; k >= 0; k--) if (o.blanks.includes(o.path[k])) { aim(k); delete o.g[o.cur]; break } o.pos = o.here } o.paint()
   };
   o.full = () => o.blanks.every(i => o.g[i]);
   o.right = () => o.blanks.every(i => o.g[i] === o.t[i]);
@@ -327,7 +338,7 @@ const wheel = {
 const P = $("#panel"), STG = $("#stage");
 const scene = s => { STG.className = s; MASK.classList.remove("on") }; // "wheel" or "spot"
 const light = k => document.body.dataset.light = k; // the color of the curtain
-const keysOn = () => P.querySelector(".pad,.kb")?.className || "", panel = (html, cls = "sheet") => { const was = keysOn(); P.className = cls; P.innerHTML = html; const now = keysOn(); if (!P.querySelector(".buzz") && (!now || now !== was)) settle(); document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")); fit() };
+const keysOn = () => P.querySelector(".pad,.kb")?.className || "", panel = (html, cls = "sheet") => { const was = keysOn(); P.className = cls; P.innerHTML = html; const now = keysOn(); if (!P.querySelector(".buzz") && (!now || now !== was)) settle(350, 1); document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")); fit() };
 /* Nothing on the play screen may end up out of reach. When it's all too tall for the phone, the host's line steps aside if it
    only says what the buttons already show, then the price in a speed round, then the podiums, but only when that helps. After that
    everything draws in a little, and then even a line that matters goes. If it still doesn't fit, the page scrolls and starts at the
@@ -457,6 +468,8 @@ const pad = (kind, used, o = {}) => ask(`${o.tag || ""}${o.head || ""}${padHTML(
 const NOCLOCK = { left: 0, go() { return this }, hold() { return this }, off() { return this }, draw() { }, add() { }, cut() { } };
 const fillIn = p => SET.ans === "aloud" ? "Say every word, just as it reads." : SET.ans === "speak" ? "Say the whole answer to your phone." : p?.words ? "Fill in every word. Tap a square to type from there." : "Type just the missing letters.";
 function answer(p, o = {}) {
+  /* every letter is up already, so there's nothing left to answer */
+  if (!B.hidden().length) return Promise.resolve({ ok: true, left: o.secs || 0, two: 0 });
   return new Promise(res => {
     let d = 0, late = 0, two = 0, slip = 0, moved = 0, typed = null, lag = false; const c = o.secs ? Clock(o.secs, up) : NOCLOCK, g = gen;
     const fin = r => { if (d || g !== gen) return; d = 1; c.off(); document.body.classList.remove("typing"); keyH = null; P.onclick = P.onpointerdown = null; P.replaceChildren(); P.className = ""; if (!r.keep) B.stop(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); fit(); res({ ok: false, left: c.left, two, ...r }) };
@@ -466,17 +479,18 @@ function answer(p, o = {}) {
       fin({ timeout: true })
     }
     const again = () => { snd.no(); B.shake() }, more = () => o.multi || o.second && !two && (two = 1, say(o.second, "olive", "wow"), true);
-    /* One slipped finger isn't a wrong answer: it gets a second look, once */
+    /* One slipped finger isn't a wrong answer: it gets a second look, once. The very same answer can't be locked in again after that. */
+    let nope = "", since = 0; const same = x => x === nope && (performance.now() - since < 900 || again(), true), off2 = x => { nope = x; since = performance.now() };
     let todo = [], held = 0; const close1 = () => {
       const bad = B.blanks.filter(i => B.g[i] !== B.t[i]), n = bad.length; if (slip || o.multi || B.blanks.length < 3 || n > Math.max(1, Math.floor(B.blanks.length / 7))) return false; slip = 1; again(); if (o.secs) { if (c.left < 8) c.add(8 - c.left); c.hold(); held = 1 }
       /* a neighbor on the keyboard, or two letters swapped, was a thumb and not a guess: go straight to it */
       const swap = n === 2 && B.g[bad[0]] === B.t[bad[1]] && B.g[bad[1]] === B.t[bad[0]], thumb = swap || bad.every(i => besideKey(B.g[i], B.t[i])); if (thumb) { todo = bad; B.fix = 1; B.at(bad[0]) } say(thumb ? n > 1 ? "So close! A finger slipped. I've put you right on it: type those two again." : "So close! A finger slipped. I've put you right on it." : "So close! One letter is off. Tap its tile, then type the right one.", "olive", "wow"); return true
     };
     const lock = () => {
-      if (SET.ans === "type") { if (!B.full()) return; if (B.right()) return fin({ ok: true }); if (close1()) return; if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
-      const i = $("#spk"); if (!i?.value.trim()) return; if (matches(i.value, p)) return fin({ ok: true });
+      if (SET.ans === "type") { const mine = JSON.stringify(B.g); if (!B.full() || same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
+      const i = $("#spk"); if (!i?.value.trim() || same(i.value)) return; if (matches(i.value, p)) return fin({ ok: true });
       /* a phone mishears more often than people misspeak: the first near miss gets a second look, and time to say it again */
-      if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); i.focus(); return }
+      if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); i.focus(); return off2(i.value) }
       if (!more()) return fin({}); again(); i.value = ""; if (o.second) i.placeholder = "Not it. One more try, for half."; i.focus()
     };
     /* The right answer goes in by itself. Nobody loses a puzzle to a button. */
