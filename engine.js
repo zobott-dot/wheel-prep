@@ -53,11 +53,13 @@ const SET = kept("set", v => Object.assign({ name: "", look: "a", ...(NEWBIE ? P
 if (SET.name === "Carol" && !mem.get("set", {})?.look) SET.look = "b";
 const saveSet = () => mem.set("set", SET), SPD = () => SET.slow ? .62 : 1;
 /* Things that only need saying once */
-const ONCE = kept("once"), once = k => { if (ONCE[k]) return false; ONCE[k] = 1; mem.set("once", ONCE); return true };
+const ONCE = kept("once"), once = k => { if (ONCE[k] || DRY) return false; ONCE[k] = 1; mem.set("once", ONCE); return true };
 const preset = () => Object.keys(PRE).find(k => Object.keys(PRE[k]).every(x => PRE[k][x] === SET[x])) || "";
 const ST0 = () => ({ toss: [0, 0, 0], solve: [0, 0, 0], bonus: [0, 0], dec: [0, 0], calls: [0, 0], games: 0, wins: 0, best: 0, cat: {}, stubs: {}, road: {}, days: [], bests: {}, stamps: {}, side: 0, played: [], steps: {}, solves: 0, slowT: 0, passT: 0 });
 const ST = kept("stats", v => Object.assign(ST0(), v));
-const saveST = () => mem.set("stats", ST);
+/* A practice round leaves the records alone: while it runs, DRY holds what they were before it, and dry(0) puts them back */
+let DRY = null; const dry = on => { if (on) DRY ||= JSON.stringify(ST); else if (DRY) { pour(ST, JSON.parse(DRY)); DRY = null } };
+const saveST = () => { if (!DRY) mem.set("stats", ST) };
 const catStat = (p, ok) => { const c = p.k || p.c; const a = ST.cat[c] ||= [0, 0]; a[0]++; if (ok) a[1]++; saveST() };
 
 /* A dated best for each kind of game. True when v beats it. */
@@ -144,7 +146,7 @@ const FX = kept("fx");
 const fx = (k, ms, whole) => new Promise(r => { const n = FX[k] = (FX[k] || 0) + 1; if (n < 13) mem.set("fx", FX); const g = gen, end = e => { if (e && asleep()) return; undo(t); removeEventListener("pointerdown", end, true); if (g === gen) r() }, t = later(awake(() => end()), fast ? 60 : ms * (n > 10 && !whole ? .5 : 1)); if (!fast) later(() => addEventListener("pointerdown", end, true), 450) });
 /* Long enough to read a line that would otherwise be replaced at once. A tap moves on. */
 const read = (ms = 1500) => fx("read", ms, 1);
-const stopAll = () => { release(); T.forEach(clearTimeout); T.clear(); gen++; keyH = null; fast = false; LIVE = STAKE = null; ONNOW.clear(); document.body.classList.remove("kbopen", "typing", "tabbed"); $("#play").classList.remove("dark"); rig.idle(); PAUSED = false; $$("#splash,.plus,.fall,.drape,#help,#hold").forEach(e => e.remove()); MASK.classList.remove("on") };
+const stopAll = () => { dry(0); release(); T.forEach(clearTimeout); T.clear(); gen++; keyH = null; fast = false; LIVE = STAKE = null; ONNOW.clear(); document.body.classList.remove("kbopen", "typing", "tabbed"); $("#play").classList.remove("dark"); rig.idle(); PAUSED = false; $$("#splash,.plus,.fall,.drape,#help,#hold").forEach(e => e.remove()); MASK.classList.remove("on") };
 let LIVE = null, STAKE = null; // set while leaving would cost something: the words to say about it
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
 let PAUSED = false; // true while help is open: clocks and toss-up letters wait
@@ -338,26 +340,26 @@ const wheel = {
 const P = $("#panel"), STG = $("#stage");
 const scene = s => { STG.className = s; MASK.classList.remove("on") }; // "wheel" or "spot"
 const light = k => document.body.dataset.light = k; // the color of the curtain
-const keysOn = () => P.querySelector(".pad,.kb")?.className || "", panel = (html, cls = "sheet") => { const was = keysOn(); P.className = cls; P.innerHTML = html; const now = keysOn(); if (!P.querySelector(".buzz") && (!now || now !== was)) settle(350, 1); document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")); fit() };
-/* Nothing on the play screen may end up out of reach. When it's all too tall for the phone, the host's line steps aside if it
+const keysOn = () => P.querySelector(".pad,.kb")?.className || "", panel = (html, cls = "sheet") => { const was = keysOn(); P.className = cls; P.innerHTML = html; const now = keysOn(); if (!P.querySelector(".buzz") && (!now || now !== was)) settle(430, 1); document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")); fit() };
+/* Nothing on the play screen may end up out of reach. When it's all too tall for the phone, a rival's remark goes first. Then the host's line steps aside if it
    only says what the buttons already show, then the price in a speed round, then the podiums, but only when that helps. After that
    everything draws in a little, and then even a line that matters goes. If it still doesn't fit, the page scrolls and starts at the
-   bottom, where the buttons are. */
+   bottom, where the buttons are. The price ticket pops in larger than it stays, so it's measured without that. */
 const PLAIN = /^$|^Call (a consonant|any letter)\.$|^Which vowel\?$|^Pick |^And one vowel|^Type just|^Fill in every|^Say (every word|the whole|it!)|^Type it!|^Time! Go on|^There it is|^Puzzle \d/, RULER = $("#ruler");
-const over = () => { let o = $("#app").offsetHeight - RULER.offsetHeight - 1; for (const e of [P, ...P.querySelectorAll(".tab")]) { const b = e.getBoundingClientRect(); for (const c of e.children) { const r = c.getBoundingClientRect(); if (r.height) o = Math.max(o, r.bottom - b.bottom - 1, b.top - r.top - 24) } } return o };
+const over = () => { let o = $("#app").offsetHeight - RULER.offsetHeight - 1; for (const e of [P, ...P.querySelectorAll(".tab")]) { const b = e.getBoundingClientRect(); for (const c of e.children) { const r = c.getBoundingClientRect(), pop = c.matches(".tkt") ? (r.height - c.offsetHeight) / 2 : 0; if (r.height) o = Math.max(o, r.bottom - pop - b.bottom - 1, b.top - r.top - pop - 24) } } return o };
 function fit() {
-  const c = document.body.classList, up = scrollY > 1; c.remove("nosay", "notkt", "nopods", "tight"); if (document.body.dataset.view !== "play" || c.contains("kbopen")) return;
+  const c = document.body.classList, up = scrollY > 1; c.remove("nosay", "notkt", "nopods", "tight", "noquip"); if (document.body.dataset.view !== "play" || c.contains("kbopen")) return;
   let o = over(); const s = $("#say"), without = k => { if (o <= 0) return; c.add(k); const n = over(); if (n < o) o = n; else c.remove(k) };
   if (o > 0) {
-    const plain = PLAIN.test(s.hidden ? "" : s.lastElementChild.textContent), any = P.querySelector(".pad.any"); if (plain) without("nosay"); if (any) without("notkt");
+    const plain = PLAIN.test(s.hidden ? "" : s.lastElementChild.textContent), any = P.querySelector(".pad.any"); if (P.querySelector(".tab .quip")) without("noquip"); if (plain) without("nosay"); if (any) without("notkt");
     if (o > 0 && plain && !any) { c.remove("nosay"); o = over(); without("nopods"); without("nosay") } else without("nopods")
     without("tight"); without("nosay")
   }
   if (o > 0) scrollTo(0, 1e4); else if (up) scrollTo(0, 0)
 }
 addEventListener("resize", () => fit()); document.fonts?.ready.then(() => fit());
-/* The line under the board: who is speaking, and what they say */
-const say = (t, who = "olive", mood = "calm") => { const s = $("#say"), k = who + mood; if (s.dataset.k !== k) { s.dataset.k = k; s.firstElementChild.innerHTML = CAST.face(who, mood, { id: "say" }) } s.lastElementChild.textContent = t; s.classList.toggle("other", who !== "olive"); s.hidden = !t; if (document.body.classList.contains("nosay") ? P.onclick : over() > 0) fit() };
+/* The line under the board: who is speaking, and what they say. sayMore adds to the line that's up, in the same voice. */
+let LINE = ["", "olive", "calm"]; const sayMore = t => say((LINE[0] + " " + t).trim(), LINE[1], LINE[2]), say = (t, who = "olive", mood = "calm") => { LINE = [t, who, mood]; const s = $("#say"), k = who + mood; if (s.dataset.k !== k) { s.dataset.k = k; s.firstElementChild.innerHTML = CAST.face(who, mood, { id: "say" }) } s.lastElementChild.textContent = t; s.classList.toggle("other", who !== "olive"); s.hidden = !t; if (document.body.classList.contains("nosay") ? P.onclick : over() > 0) fit() };
 /* A card that slams onto the stage and leaves by itself */
 const splash = async (html, o = {}) => {
   $$("#splash").forEach(e => e.remove()); const e = document.createElement("div"); e.id = "splash"; e.className = o.cls || ""; e.innerHTML = html; if (o.bg) e.style.setProperty("--b", o.bg); if (o.ink) e.style.setProperty("--i", o.ink); STG.append(e);
@@ -376,22 +378,26 @@ const kbFocus = el => { el.addEventListener("focus", () => document.body.classLi
 /* Heard letters: a phone writes "tea" when you say T, and "any ends" when you ask for N's */
 const HEAR = { hey: "A", eh: "A", ay: "A", bee: "B", be: "B", see: "C", sea: "C", dee: "D", he: "E", eff: "F", gee: "G", aitch: "H", age: "H", eye: "I", jay: "J", kay: "K", okay: "K", ok: "K", el: "L", ell: "L", elle: "L", em: "M", en: "N", end: "N", and: "N", oh: "O", owe: "O", pee: "P", pea: "P", cue: "Q", queue: "Q", are: "R", our: "R", ar: "R", ess: "S", yes: "S", tea: "T", tee: "T", you: "U", vee: "V", we: "V", ex: "X", why: "Y", zee: "Z", zed: "Z" };
 const MANY = { as: "A", bees: "B", seas: "C", sees: "C", seize: "C", dees: "D", ease: "E", effs: "F", gees: "G", geez: "G", eyes: "I", jays: "J", kays: "K", ells: "L", els: "L", ems: "M", ends: "N", ens: "N", ohs: "O", owes: "O", peas: "P", pees: "P", cues: "Q", queues: "Q", ours: "R", ars: "R", esses: "S", teas: "T", tees: "T", tease: "T", use: "U", ewes: "U", wise: "Y", whys: "Y", zees: "Z" };
-const LET = w => !w ? "" : w.length === 1 ? w.toUpperCase() : HEAR[w] || "", COURTESY = /^(please|thanks|now|too|olive|maybe|then)$/, LEADS = /^(a|an|the|any|some|no|more|letter|vowel|consonant|another|one|two|three|buy|by|call|say|try|take|pick|choose|and|for|with|me|want|like)$/;
+const LET = w => !w ? "" : w.length === 1 ? w.toUpperCase() : HEAR[w] || "", COURTESY = /^(please|thanks|now|too|olive|maybe|then)$/, LEADS = /^(a|an|the|any|some|no|more|letter|vowel|consonant|another|one|two|three|buy|by|call|say|try|take|pick|choose|and|for|with|want|like)$/;
 /* Every letter in what was said, in order. "T as in Tom", "any N's", "go for an E, please" and "D, M, C and A" all work, and words
-   that aren't letters never turn into one. */
+   that aren't letters never turn into one. Neither does thinking out loud: "let me see" isn't a C, and "okay" alone isn't a K. In
+   "a C, a K and an F" nobody asks for an A. MORE is the rest of an example: "A as in apple pie". */
+const MORE = "(?: (?!(?:and|or|then|please|thanks|now|too|olive|maybe|[a-z]|\\w+ as in)\\b)\\w+)*", AS_IN = new RegExp("(?:\\b(\\w+) )?as in (?:the |a |an )?([a-z])\\w*" + MORE, "g"), FOR_IN = new RegExp("\\b(\\w+) (?:is )?(?:for|like) (?:in )?(\\w\\w+)" + MORE, "g");
 function heardLetters(t) {
-  const s = flat(t).replace(/\bO\.?K\b\.?/gi, "okay").replace(/\b(any|some|no|more|two|three|the) ([a-z])'?s\b/gi, "$1 $2").replace(/\b([A-Z])'s\b/gi, "$1").replace(/\b[B-HJ-Z][A-Z]{1,3}\b/g, w => [...w].join(" ")).toLowerCase()
+  const s = flat(t).replace(/\bO\.?K\b\.?/gi, "okay").replace(/\b(give|get|show|hand|bring) me\b|\bgimme\b/gi, "take").replace(/(^|[^\w'])a (?=[A-Za-z](?![\w']))/g, "$1the ").replace(/(^|[.!?] )A (?=[B-DF-HJ-NP-TV-Zb-df-hj-np-tv-z](?![\w']))/g, "$1the ").replace(/\b(any|some|no|more|two|three|the) ([a-z])'?s\b/gi, "$1 $2").replace(/\b([A-Z])'s\b/gi, "$1").replace(/\b[B-HJ-Z][A-Z]{1,3}\b/g, w => [...w].join(" ")).toLowerCase()
     .replace(/\b(i|[a-z]{2,})'(d|ll|m|re|s|t|ve)\b/g, "$1").replace(/\bthank you\b/g, "thanks").replace(/\bdouble[- ]?(u|you)\b/g, "w").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim()
-    .replace(/(?:\b(\w+) )?as in (?:the |a |an )?([a-z])\w*/g, (x, w, c) => (w && !LET(w) ? w + " " : "") + c).replace(/\b(\w+) (?:is )?(?:for|like) (?:in )?(\w\w+)/g, (x, a, b) => LET(a) === b[0].toUpperCase() ? LET(a).toLowerCase() : x);
+    .replace(AS_IN, (x, w, c) => (w && !LET(w) ? w + " " : "") + c).replace(FOR_IN, (x, a, b) => LET(a) === b[0].toUpperCase() ? LET(a).toLowerCase() : x);
   const w = s.split(" ").filter(Boolean); let out = "";
   w.forEach((x, i) => {
     const p = w[i - 1], last = w.slice(i + 1).every(y => COURTESY.test(y)), list = out && (LET(w[i + 1]) || last) && (p === "and" || LET(p));
-    const L = MANY[x] && /^(any|some|no|more|two|three)$/.test(p) ? MANY[x] : x.length === 1 && x !== "a" && x !== "i" ? x.toUpperCase() : LET(x) && x !== "and" && (last && (!i || LEADS.test(p)) || list && x.length === 1) ? LET(x) : x === "and" && w.length === 1 ? "N" : "";
+    const L = MANY[x] && /^(any|some|no|more|two|three)$/.test(p) ? MANY[x] : x.length === 1 && (x !== "a" && x !== "i" || /^(an|letter|vowel)$/.test(p)) ? x.toUpperCase() : LET(x) && x !== "and" && (last && (!i && x !== "okay" || LEADS.test(p)) || list && x.length === 1) ? LET(x) : x === "and" && w.length === 1 ? "N" : "";
     if (L && out[out.length - 1] !== L) out += L
   });
   return out
 }
 const heardLetter = t => { const a = heardLetters(t); return a.length === 1 ? a : null };
+/* What the box says when nothing came of it */
+const unheard = t => heardLetters(t).length > 1 ? "One letter at a time, please." : /^\W*o\.?k(ay|\.)?\W*$/i.test(t) ? "For a K, say: K as in Kate." : "Didn't catch that. Say it again.";
 /* The four for the bonus can be said in one breath: "D, M, C and A" comes back as D:MCA */
 const heardFew = t => { const a = [...new Set(heardLetters(t))].join(""); return !a ? null : a.length > 1 ? a[0] + ":" + a.slice(1) : a };
 function heardAction(t) {
@@ -403,6 +409,13 @@ function heardAction(t) {
   if (/\b(buy|by|vowels?)\b/.test(s)) { const r = s.replace(/^.*?\b(buy|by)\b/, "").replace(/\b((a|an|the|another|one|one more) )?vowels?\b/g, " ").trim(), L = /^an?$/.test(r) && !/\bA\W*$/.test(t) ? null : heardLetter(r); return L && VOW.includes(L) ? "buy:" + L : "buy" }
   return null
 }
+/* At the wheel. The answer itself will do, without the word "solve". A letter said too soon is told what comes first. can: what
+   can be done now, as in eg */
+const ear = (p, hint, can) => ({ parse: t => matches(t, p) ? "solve:" + t : heardAction(t), miss: t => { const L = heardLetter(t); return !L || !(VOW.includes(L) ? can.v : can.c) ? hint + "." : VOW.includes(L) ? `To buy it, say: buy ${L === "U" ? "a" : "an"} ${L}.` : `Spin first, then call your ${L}.` } });
+/* Riding the Express, a letter is all it takes */
+const earRide = p => t => { const a = matches(t, p) ? "solve:" + t : heardAction(t); return a?.startsWith("solve") ? a : a?.startsWith("buy:") ? a[4] : heardLetter(t) };
+/* What was understood, in a word or two */
+const heardAs = v => { const [a, b] = v.split(/:(.*)/s); return a.length === 1 ? [a, ...(b || "")].join(" ") : a === "buy" ? b ? `Buy ${b === "U" ? "a" : "an"} ${b}` : "Buy a vowel" : { spin: "Spin", solve: "Solve", wild: "Wild Card" }[a] };
 /* Words that sound the same come out of a phone either way, and so do two spellings of one word. Only these are let through: the
    rest has to be right. */
 const SOUND = {};
@@ -427,26 +440,30 @@ const almost = (s, p) => {
   const w = saidWords(s).map(x => /\d/.test(x) ? spelled(x)[0] : x); if (p.words) return p.words.filter(y => w.some(x => lev(x, y) <= (y.length > 4 ? 2 : 1))).length >= p.words.length - 1;
   const b = plain(p.t), lim = Math.max(2, Math.floor(b.length / 4)); return w.some((_, i) => { const a = w.slice(i).join(""); return Math.abs(a.length - b.length) <= lim && lev(a, b) <= lim })
 };
-/* What to suggest saying: a vowel that can still be bought, or a consonant that hasn't been called */
+/* What to suggest saying: a vowel that can still be bought, or a consonant that hasn't been called. c: at the wheel, whether there's
+   anything left to spin for */
 const ASIN = { B: "Bob", C: "Cat", D: "Dog", F: "Fox", G: "George", H: "Harry", J: "Jack", K: "Kate", L: "Larry", M: "Mary", N: "Nancy", P: "Peter", R: "Rose", S: "Sam", T: "Tom", V: "Victor", W: "Will" };
-const eg = (kind, used, off = "") => { const free = x => !used?.has?.(x) && !off.includes(x), v = [..."EAOIU"].find(free), c = [..."TNSRLHDCMPGBFWKVJ"].find(free); return kind === "vow" ? v ? `Say: buy ${v === "U" ? "a" : "an"} ${v}` : "Say a vowel" : kind === "act" ? v ? `Say: spin, buy ${v === "U" ? "a" : "an"} ${v}, or solve` : "Say: spin, or solve" : c ? `Say: ${c} as in ${ASIN[c]}` : "Say a letter" };
-const cmdBox = ph => SET.ans === "speak" ? `<input class="fld" id="cmd" placeholder="${ph}" aria-label="${ph}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">` : "";
-function wireCmd(parse, done) {
-  const c = $("#cmd"); if (!c) return; let t; kbFocus(c);
-  const go = () => { const v = parse(c.value); if (v) done(v); else if (c.value.trim()) { const n = heardLetters(c.value).length; c.value = ""; c.placeholder = n > 1 ? "One letter at a time, please." : "Didn't catch that. Say it again." } };
-  c.addEventListener("input", () => { undo(t); t = later(go, 900) });
+const eg = (kind, used, off = "", c1 = 1) => { const free = x => !used?.has?.(x) && !off.includes(x), v = [..."EAOIU"].find(free), c = [..."TNSRLHDCMPGBFWKVJ"].find(free); return kind === "vow" ? v ? `Say: buy ${v === "U" ? "a" : "an"} ${v}` : "Say a vowel" : kind === "act" ? "Say: " + [c1 && "spin", v && `buy ${v === "U" ? "a" : "an"} ${v}`, "solve"].filter(Boolean).join(", ").replace(/, solve$/, ", or solve") : c ? `Say: ${c} as in ${ASIN[c]}` : "Say a letter" };
+const cmdBox = ph => SET.ans === "speak" ? `<div class="spkw"><input class="fld" id="cmd" placeholder="${ph}" aria-label="${ph}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><b class="hrd" role="status" hidden></b></div>` : "";
+/* What was said shows in the corner of the box the way the game understood it, for a moment before it counts. A tap on the box stops it. */
+function wireCmd(parse, done, miss = unheard) {
+  const c = $("#cmd"); if (!c) return; let t; kbFocus(c); const h = c.nextElementSibling, see = () => { const v = parse(c.value); h.textContent = v ? heardAs(v) : ""; h.hidden = !v; return v }, clear = s => { undo(t); c.value = ""; c.placeholder = s; h.hidden = true };
+  const go = () => { const v = see(); if (v) done(v, clear); else if (c.value.trim()) clear(miss(c.value)) };
+  c.addEventListener("input", () => { undo(t); see(); t = later(go, 900) }); c.addEventListener("pointerdown", () => { if (c.value.trim()) clear("Stopped. Say it again.") });
   c.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") go() })
 }
 /* Show buttons, wait for one. Resolves with its data-v, or null when time runs out. */
 function ask(html, o = {}) {
   return new Promise(res => {
-    panel(html, o.cls ?? "sheet"); let c, d = 0; const g = gen;
+    panel(html, o.cls ?? "sheet"); let c, d = 0, late = 0; const g = gen;
     const done = v => { if (d || g !== gen) return; d = 1; c?.off(); P.onclick = null; wheel.live = null; keyH = null; document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); res(v) };
     P.onclick = e => { const b = e.target.closest("[data-v]"); if (b && !b.disabled) { snd.pop(); done(b.dataset.v) } };
     if (o.wheel) wheel.live = () => { if (P.querySelector('[data-v="spin"]:not(:disabled)')) done("spin") };
     keyH = k => { const b = k === "Enter" || k === " " ? P.querySelector(".pri[data-v]") : P.querySelector(`[data-v="${k}"]`); if (b && !b.disabled) done(b.dataset.v) };
-    if (o.parse) wireCmd(o.parse, v => { const b = P.querySelector(`[data-v="${v.split(":")[0]}"]`); if (b && !b.disabled) done(v); else { $("#cmd").value = ""; $("#cmd").placeholder = /^[A-Z](:|$)/.test(v) ? `${v[0]} can't be called now. Try another.` : "That one isn't available right now." } });
-    if (o.secs) c = Clock(o.secs, () => done(null)).go()
+    const box = v => { const b = P.querySelector(`[data-v="${v.split(":")[0]}"]`); if (!b || b.disabled) return false; done(v); return true };
+    if (o.parse) wireCmd(o.parse, (v, clear) => box(v) || clear(/^[A-Z](:|$)/.test(v) ? `${v[0]} can't be called now. Try another.` : "That one isn't available right now."), o.miss);
+    /* What was said in time counts, even if the box was still waiting for more. Half a sentence gets three more seconds, once. */
+    if (o.secs) c = Clock(o.secs, () => { const t = $("#cmd")?.value.trim(), v = t && o.parse?.(t); if (v && box(v)) return; if (t && !v && !late) { late = 1; return c.add(3) } done(null) }).go()
   })
 }
 const next = (label = "Next", extra = "") => ask(`${extra}<button class="btn pri wide" data-v="go" type="button">${label}</button>`);
@@ -463,7 +480,7 @@ const pad = (kind, used, o = {}) => ask(`${o.tag || ""}${o.head || ""}${padHTML(
 
 /* Answer a puzzle by typing, by speaking to the phone's keyboard, or out loud on your honor. o: secs (0 for no clock),
    whole (see o.start in mkBoard), multi (guess as often as you like), second (one more try, and what to say), back (can be
-   called off), pass (can be given up at once), peek (a miss doesn't show the answer), said (what was heard at the wheel, to start
+   called off), pass (can be given up at once), line (what the host says when the way of answering changes; 0 for nothing), peek (a miss doesn't show the answer), said (what was heard at the wheel, to start
    with), open (called when the answer is about to be shown, before anybody has said whether they had it) */
 const NOCLOCK = { left: 0, go() { return this }, hold() { return this }, off() { return this }, draw() { }, add() { }, cut() { } };
 const fillIn = p => SET.ans === "aloud" ? "Say every word, just as it reads." : SET.ans === "speak" ? "Say the whole answer to your phone." : p?.words ? "Fill in every word. Tap a square to type from there." : "Type just the missing letters.";
@@ -490,8 +507,8 @@ function answer(p, o = {}) {
       if (SET.ans === "type") { const mine = JSON.stringify(B.g); if (!B.full() || same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
       const i = $("#spk"); if (!i?.value.trim() || same(i.value)) return; if (matches(i.value, p)) return fin({ ok: true });
       /* a phone mishears more often than people misspeak: the first near miss gets a second look, and time to say it again */
-      if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); i.focus(); return off2(i.value) }
-      if (!more()) return fin({}); again(); i.value = ""; if (o.second) i.placeholder = "Not it. One more try, for half."; i.focus()
+      if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); $("#spkN").hidden = false; i.focus(); return off2(i.value) }
+      if (!more()) return fin({}); again(); i.value = ""; $("#spkN").hidden = true; i.placeholder = o.second ? "Not it. One more try, for half." : "Not it. Say another."; i.focus()
     };
     /* The right answer goes in by itself. Nobody loses a puzzle to a button. */
     const key = k => { if (d || SET.ans !== "type") return; if (held) { held = 0; c.go() } if (k === "Backspace") B.del(); else if (k === "Enter") return lock(); else if (/^[A-Z]$/.test(k)) { B.type(k); snd.pop(); if (B.done()) return fin({ ok: true }); if (todo.length > 1) { todo = todo.slice(1); B.at(todo[0]) } else if (todo.length) { todo = []; B.fix = 0; B.paint() } if (o.multi && B.full()) lock() } const b = $("#lock"); if (b) b.disabled = !B.full() };
@@ -500,15 +517,15 @@ function answer(p, o = {}) {
       const seg = `<div class="seg how" role="group" aria-label="How to answer">${[["type", "Type it"], ["speak", "Speak to phone"], ["aloud", "Say it aloud"]].map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${m === k}">${l}</button>`).join("")}</div>`;
       const foot = `<div class="row">${o.back ? '<button class="btn ghost" type="button" data-b="1">Never mind</button>' : o.pass ? '<button class="btn ghost" type="button" data-x="1">Skip it</button>' : ""}<button class="btn ghost howb" type="button" data-how="1">${m === "type" ? "Say it" : "Type it"}<small>instead</small></button><button class="btn pri" type="button" id="lock">${m === "aloud" ? "I said it" : "Lock it in"}</button></div>`;
       panel(seg + (m === "type" ? `<div class="kb">${["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].map((r, i) => `<div>${[...r].map(l => `<button type="button" data-k="${l}">${l}</button>`).join("")}${i === 2 ? '<button type="button" class="del" data-k="Backspace">Erase</button>' : ""}</div>`).join("")}</div>`
-        : m === "speak" ? `<div class="spkw"><input class="fld" id="spk" placeholder="Tap here, then the microphone key" aria-label="Speak or type the whole answer" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"><button class="clr" id="spkX" type="button" aria-label="Clear it and say it again">×</button></div><p class="hint">Use the microphone key on your phone's keyboard and say the whole answer. It goes in by itself when it hears it right.</p><button class="lnk2 howl" type="button" data-m="aloud">Just say it out loud instead</button>`
+        : m === "speak" ? `<div class="spkw"><input class="fld" id="spk" placeholder="Tap here, then the microphone key" aria-label="Speak or type the whole answer" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"><button class="clr" id="spkX" type="button" aria-label="Clear it and say it again">×</button></div><p class="nearp" id="spkN" hidden>So close! Say it once more, or fix it here.</p><p class="hint">Use the microphone key on your phone's keyboard and say the whole answer. It goes in by itself when it hears it right.</p><button class="lnk2 howl" type="button" data-m="aloud">Just say it out loud instead</button>`
           : `<div class="mid"><span class="big">Say it loud</span><p class="hint">${o.multi ? "Guess out loud as often as you like." : "Say every word, exactly."} When you tap, the answer turns over, so be sure first. It's on your honor; nobody is listening.</p><button class="lnk2 howl" type="button" data-m="speak">Rather have the phone listen?</button></div>`) + foot);
       c.draw();
       if (m === "type") { B.start(!!o.whole); if (typed) { B.back(typed); typed = null } $("#lock").disabled = !B.full() }
       if (m === "speak") {
-        const i = $("#spk"), off1 = () => { if (lag) { lag = false; if (!d) c.go() } }; kbFocus(i); if (o.said) { i.value = o.said.trim(); o.said = "" }
+        const i = $("#spk"), off1 = () => { if (lag) { lag = false; i.placeholder = "Now the microphone key"; if (!d) c.go() } }; kbFocus(i); if (o.said) { i.value = o.said.trim(); o.said = "" }
         /* An iPhone only brings up its keyboard for a tap. In a round that starts by itself, the clock waits a moment for one. */
         if (!TOUCH || performance.now() - TAP < 300) { if (first) i.focus({ preventScroll: true }) } else if (first && o.secs) { lag = true; c.hold(); i.placeholder = "Tap here to start, then the microphone"; i.addEventListener("focus", off1, { once: true }); later(off1, 3000) }
-        i.addEventListener("input", () => { if (matches(i.value, p)) fin({ ok: true }) }); i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") lock() })
+        i.addEventListener("input", () => { $("#spkN").hidden = true; if (matches(i.value, p)) fin({ ok: true }) }); i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") lock() })
       }
     };
     const honor = () => {
@@ -517,14 +534,16 @@ function answer(p, o = {}) {
       P.onclick = e => { const b = e.target.closest("[data-h]"); if (!b) return; const ok = b.dataset.h === "1"; if (ok || o.peek) { B.vis = was; B.paint() } fin(ok ? { ok: true } : { spoiled: true, keep: !o.peek }) }
     };
     /* Letters go in as the finger lands: with two thumbs, Safari only reports a click when nothing else is touching the glass */
-    P.onpointerdown = e => { const b = e.target.closest?.(".kb button"); if (!b || b.disabled || e.button > 0 || tooSoon()) return; b.hit = performance.now(); key(b.dataset.k) };
+    P.onpointerdown = e => { const b = e.target.closest?.(".kb button"); if (!b || b.disabled || e.button > 0 || tooSoon()) return; b.hit = performance.now(); key(b.dataset.k); if (b.dataset.k !== "Backspace") return;
+      /* held down, Erase starts the answer over */
+      const h = later(() => { if (d || SET.ans !== "type" || !Object.keys(B.g).length) return; todo = []; B.start(); snd.small(); const l = $("#lock"); if (l) l.disabled = true }, 550), up1 = () => undo(h); for (const x of ["pointerup", "pointercancel"]) addEventListener(x, up1, { once: true }) };
     P.onclick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled) return;
-      if (b.id === "spkX") { const i = $("#spk"); i.value = ""; i.focus(); return }
+      if (b.id === "spkX") { const i = $("#spk"); i.value = ""; i.placeholder = "Say the whole answer"; $("#spkN").hidden = true; i.focus(); return }
       if (b.dataset.m || b.dataset.how) {
-        const to = b.dataset.m || (SET.ans === "type" ? SET.say || "aloud" : "type"); if (to === SET.ans) return; if (to !== "type") SET.say = to; SET.ans = to; saveSet(); if (held) { held = 0; c.go() }
+        const to = b.dataset.m || (SET.ans === "type" ? SET.say || "aloud" : "type"); if (to === SET.ans) return; SET.say = to === "type" ? SET.ans : to; SET.ans = to; saveSet(); if (held) { held = 0; c.go() }
         /* changing your mind once costs no time, except where time left is money */
-        if (o.secs >= 10 && !o.multi && !o.second && !moved) { moved = 1; const all = Math.max(o.secs, solveSecs()); if (c.left < all) c.add(all - c.left) } if (o.line !== 0) say(fillIn(p)); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); return draw(true)
+        if (o.secs >= 10 && !o.multi && !o.second && !moved) { moved = 1; const all = Math.max(o.secs, solveSecs()); if (c.left < all) c.add(all - c.left) } if (o.line !== 0) say(o.line ? o.line() : fillIn(p)); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); return draw(true)
       }
       if (b.dataset.b) return fin({ back: true }); if (b.dataset.x) return fin({ pass: 1 });
       if (b.dataset.k) { if (performance.now() - (b.hit ?? -1e4) < 1500) { b.hit = -1e4; return } return key(b.dataset.k) }
@@ -537,11 +556,11 @@ const solveSecs = () => SET.ans === "type" ? Math.round(10 + B.hidden().length *
 /* keys that touch each other on the keyboard */
 const besideKey = (a, b) => { const R = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"], at = L => { const r = R.findIndex(x => x.includes(L)); return [R[r].indexOf(L) + r * .5, r] }; if (!a || !b) return false; const [x, y] = at(a), [X, Y] = at(b); return Math.hypot(x - X, y - Y) < 1.3 };
 /* How much of a board was up, in words */
-const share = x => x <= .12 ? "almost no letters" : x <= .22 ? "a fifth of the letters" : x <= .29 ? "a quarter of the letters" : x <= .37 ? "a third of the letters" : x <= .45 ? "less than half the letters" : x <= .55 ? "half the letters" : x <= .63 ? "more than half the letters" : x <= .71 ? "two thirds of the letters" : x <= .82 ? "three quarters of the letters" : x < 1 ? "nearly every letter" : "every letter";
+const share = x => x <= .12 ? "almost no letters" : x <= .22 ? "a fifth of the letters" : x <= .29 ? "a quarter of the letters" : x <= .37 ? "a third of the letters" : x <= .45 ? "less than half the letters" : x <= .5 ? "half the letters" : x <= .55 ? "just over half the letters" : x <= .63 ? "more than half the letters" : x <= .71 ? "two thirds of the letters" : x <= .82 ? "three quarters of the letters" : x < 1 ? "nearly every letter" : "every letter";
 /* the same after "with", where it should sound like very little */
-const only = x => (x <= .12 ? "" : "only ") + share(x);
+const only = x => (x <= .12 || x > .37 ? "" : "only ") + share(x);
 /* the same, short enough for a table */
 const share1 = x => share(x).replace(/ of the letters| the letters/, "").replace("nearly every letter", "nearly all").replace("every letter", "all").replace("almost no letters", "almost none") + " up";
-const praise = x => x <= .15 ? "Nearly all of it was hidden, and you read it. Wow!" : x <= .28 ? "Three quarters still hidden, and you saw it. Sharp!" : x <= .37 ? "Two thirds still hidden, and you saw it. Sharp!" : x <= .52 ? "Half of it was still hidden, and you read it." : `Solved with ${share(x)} up.`;
+const praise = x => x <= .15 ? "Nearly all of it was hidden, and you read it. Wow!" : x <= .28 ? "Three quarters still hidden, and you saw it. Sharp!" : x <= .37 ? "Two thirds still hidden, and you saw it. Sharp!" : x <= .5 ? "Half of it was still hidden, and you read it." : `Solved with ${share(x)} up.`;
 /* Something to tap next, pulsing */
 const pulse = s => { if (s) P.querySelectorAll(s).forEach(e => e.disabled || e.classList.add("here")) };
