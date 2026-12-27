@@ -393,9 +393,9 @@ const keysOn = () => P.querySelector(".pad,.kb")?.className || "", panel = (html
 /* Nothing on the play screen may end up out of reach. When it's all too tall for the phone, a rival's remark goes first. Then the host's line steps aside if it
    only says what the buttons already show, then the price in a speed round, then the podiums, but only when that helps. After that
    everything draws in a little, and then even a line that matters goes. If it still doesn't fit, the page scrolls and starts at the
-   bottom, where the buttons are. The price ticket pops in larger than it stays, so it's measured without that. */
+   bottom, where the buttons are. The price ticket and the stamp pop in larger than they stay, so they're measured without that. */
 const PLAIN = /^$|^Call (a consonant|any letter)\.$|^Which vowel\?$|^Pick |^And one vowel|^Type just|^Fill in every|^Say (every word|the whole|it!)|^Type it!|^Time! Go on|^There it is|^Puzzle \d/, RULER = $("#ruler");
-const over = () => { let o = $("#app").offsetHeight - RULER.offsetHeight - 1; for (const e of [P, ...P.querySelectorAll(".tab")]) { const b = e.getBoundingClientRect(); for (const c of e.children) { const r = c.getBoundingClientRect(), pop = c.matches(".tkt") ? (r.height - c.offsetHeight) / 2 : 0; if (r.height) o = Math.max(o, r.bottom - pop - b.bottom - 1, b.top - r.top - pop - 24) } } return o };
+const over = () => { let o = $("#app").offsetHeight - RULER.offsetHeight - 1; for (const e of [P, ...P.querySelectorAll(".tab")]) { const b = e.getBoundingClientRect(); for (const c of e.children) { const r = c.getBoundingClientRect(), pop = c.matches(".tkt,.mark") ? (r.height - c.offsetHeight) / 2 : 0; if (r.height) o = Math.max(o, r.bottom - pop - b.bottom - 1, b.top - r.top - pop - 24) } } return o };
 function fit() {
   const c = document.body.classList, up = scrollY > 1; c.remove("nosay", "notkt", "nopods", "tight", "noquip"); if (document.body.dataset.view !== "play" || c.contains("kbopen")) return;
   let o = over(); const s = $("#say"), without = k => { if (o <= 0) return; c.add(k); const n = over(); if (n < o) o = n; else c.remove(k) };
