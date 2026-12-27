@@ -54,24 +54,41 @@ const best = (k, v) => { const b = ST.bests[k]; if (v > 0 && (!b || v > b.v)) { 
 const bestOf = k => ST.bests[k]?.v || 0;
 
 /* ---------- sound: every tone is made here ---------- */
-let AC, CLAP;
-const audio = () => { AC ||= new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); return AC };
-const tone = (f, d = .12, type = "triangle", v = .16, at = 0, to = 0) => {
-  if (!SET.snd) return;
+/* A phone cuts a page's sound off when it locks, when another app or a call comes up, and while its keyboard listens. It doesn't
+   give the sound back by itself. The page has to ask, some phones only listen during a tap, and now and then the old sound system
+   never speaks again. So every sound asks, every tap asks, and the first tap after the page was away starts a new system. */
+let AC, CLAP, BORN = 0, TAP = 0, AWAY = false, HELD = [];
+const audio = anew => {
+  if (!AC || anew || AC.state === "closed") {
+    const old = AC; AC = new (window.AudioContext || window.webkitAudioContext)(); BORN = performance.now(); AWAY = false; old?.close().catch(() => { });
+    AC.onstatechange = () => { if (AC.state === "running") { const h = HELD; HELD = []; h.forEach(x => cue(...x)) } }
+  }
+  if (AC.state !== "running") AC.resume().catch(() => { }); // not only "suspended": an iPhone also says "interrupted"
+  return AC
+}, grown = () => performance.now() - BORN > 1000; // a new system gets a second to start before anybody gives up on it
+/* Plays f now, or as soon as the sound is up. One that would come out too late is dropped, so a quiet spell never ends in a burst of
+   old noises; the sound of a tap (mine) may take longer. And after a tap the sound clock has to move. If it stands still, nothing
+   was heard, whatever the system says: start a new one and play it there. */
+const cue = (f, t = performance.now(), mine = t - TAP < 100) => {
+  if (!SET.snd || performance.now() - t > (mine ? 1500 : 300)) return;
   try {
-    const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
-    o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
-    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + .02)
+    const a = audio(), c = a.currentTime, up = a.state === "running"; if (up) f(a); else HELD = [...HELD.slice(-7), [f, t, mine]];
+    if (mine) setTimeout(() => { if (a.currentTime !== c) return; try { if (a === AC && grown()) audio(1) } catch { } if (up) cue(f, t, mine) }, 400)
   } catch { }
 };
-const clap = (v = .5) => {
-  if (!SET.snd) return;
-  try {
-    const a = audio();
-    if (!CLAP) { const n = a.sampleRate * 1.9 | 0, b = a.createBuffer(1, n, a.sampleRate), x = b.getChannelData(0); for (let k = 0; k < 260; k++) { const s = Math.random() ** 1.3 * n * .86 | 0, amp = (1 - s / n) * (.2 + Math.random() * .5), len = 240 + Math.random() * 420 | 0; let p = 0; for (let i = 0; i < len && s + i < n; i++) { const w = Math.random() * 2 - 1; p = p * .45 + w * .55; x[s + i] += p * amp * Math.exp(-i / 95) } } CLAP = b }
-    const s = a.createBufferSource(), g = a.createGain(); s.buffer = CLAP; s.playbackRate.value = .92 + Math.random() * .16; g.gain.value = v; s.connect(g).connect(a.destination); s.start()
-  } catch { }
-};
+const wake = tap => { if (tap) TAP = performance.now(); if (AC && SET.snd) try { audio(tap && grown() && (AWAY || AC.state === "interrupted")) } catch { } };
+for (const e of ["pointerup", "touchend", "click", "keydown"]) addEventListener(e, wake, true);
+for (const e of ["pageshow", "focus"]) addEventListener(e, () => wake());
+document.addEventListener("visibilitychange", () => { if (document.hidden) AWAY = true; else wake() });
+const tone = (f, d = .12, type = "triangle", v = .16, at = 0, to = 0) => cue(a => {
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + .02)
+});
+const clap = (v = .5) => cue(a => {
+  if (!CLAP) { const n = a.sampleRate * 1.9 | 0, b = a.createBuffer(1, n, a.sampleRate), x = b.getChannelData(0); for (let k = 0; k < 260; k++) { const s = Math.random() ** 1.3 * n * .86 | 0, amp = (1 - s / n) * (.2 + Math.random() * .5), len = 240 + Math.random() * 420 | 0; let p = 0; for (let i = 0; i < len && s + i < n; i++) { const w = Math.random() * 2 - 1; p = p * .45 + w * .55; x[s + i] += p * amp * Math.exp(-i / 95) } } CLAP = b }
+  const s = a.createBufferSource(), g = a.createGain(); s.buffer = CLAP; s.playbackRate.value = .92 + Math.random() * .16; g.gain.value = v; s.connect(g).connect(a.destination); s.start()
+});
 const snd = {
   tick: s => tone(900 + 700 * (s ?? 1), .025, "square", .03), ding: () => { tone(988, .2); tone(1480, .28, "sine", .1, .05) }, no: () => tone(150, .4, "sawtooth", .1),
   bust: () => { tone(420, .9, "sawtooth", .09, 0, 60); tone(210, .9, "triangle", .1, .04, 45) }, lose: () => [294, 247, 196].forEach((f, i) => tone(f, .16, "triangle", .12, i * .12)), pop: () => tone(620, .05, "sine", .1), turn: k => tone(700 + 60 * (k || 0), .07, "triangle", .1),

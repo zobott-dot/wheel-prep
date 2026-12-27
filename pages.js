@@ -219,7 +219,7 @@ function settings() {
 
 /* ---------- wiring ---------- */
 const sndLabel = () => $("#snd").textContent = SET.snd ? "Mute" : "Unmute";
-$("#snd").onclick = () => { SET.snd = SET.snd ? 0 : 1; saveSet(); sndLabel(); snd.ding() };
+$("#snd").onclick = () => { SET.snd = SET.snd ? 0 : 1; saveSet(); sndLabel(); wake(1); snd.ding() };
 /* Leaving while a clock runs counts as a miss, so say so before letting go */
 $("#back").onclick = () => { const b = $("#back"); if ((LIVE || STAKE) && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Leave"; say(LIVE || STAKE, "olive", "oops"); setTimeout(() => { delete b.dataset.sure; if (b.textContent === "Leave") b.textContent = "Quit" }, 4000); return } delete b.dataset.sure; home() };
 $("#mDaily").onclick = daily; $("#mRoad").onclick = road; $("#mDrill").onclick = drills; $("#mChal").onclick = lobby; $("#mProg").onclick = progress; $("#mHow").onclick = how; $("#mSet").onclick = settings; $("#me").onclick = $("#mFace").onclick = () => room(); $("#mFilm").onclick = () => film(); $("#ask").onclick = help; $("#mWrite").onclick = () => named(() => writeOne());
