@@ -224,39 +224,85 @@ function mkBoard(el) {
   o.all = () => { const h = o.hidden(); o.fill = false; [...o.t].forEach((_, i) => o.vis.add(i)); o.g = {}; o.paint(); h.forEach(i => { const e = o.tl[i]; if (e) { e.classList.add("new"); later(() => e.classList.remove("new"), 380) } }) };
   o.win = () => { o.all(); const l = el.querySelector(".lines"); l.classList.remove("won"); void l.offsetWidth; l.classList.add("won"); later(() => l.classList.remove("won"), 1500) };
   o.hit = async (L, each) => { const p = o.hidden().filter(i => o.t[i] === L); p.forEach(i => o.tl[i]?.classList.add("lit")); await wait(330); let k = 0; for (const i of p) { o.turn(i); snd.turn(k++); each?.(); p.forEach(x => o.vis.has(x) || o.tl[x]?.classList.add("lit")); await wait(130) } };
-  /* Typing an answer. Some people type only what's missing and some type the whole thing, so a letter that already shows is
-     stepped over, and either way of typing it counts. path is the way the letters run: along the line, or on a crossword along
-     one word after another, so a square where two words cross comes up twice. pos is how far a person typing everything has
-     come, and here is the empty square that's next. whole: every copy of a called letter is up, as in a round at the wheel. */
-  const gap = k => { const W = o.path, empty = k => o.blanks.includes(W[k]) && !o.g[W[k]], all = W.map((_, i) => i).filter(empty); return all.find(i => i >= k) ?? all[0] ?? -1 }, aim = k => { if (k >= 0) { o.here = k; o.cur = o.path[k] } };
-  o.start = whole => { o.g = {}; o.fill = true; o.blanks = o.hidden(); o.path = o.p.at ? o.p.at.flat() : [...o.t].flatMap((c, i) => isL(c) ? [i] : []); o.wd = o.p.at ? o.p.at.flatMap((w, n) => w.map(() => n)) : []; o.cur = -1; o.here = o.pos = 0; o.raw = ""; o.did = []; o.fix = 0; o.whole = whole ?? o.whole; aim(gap(0)); o.paint() };
+  /* Typing an answer. Some people type only what's missing and some type the whole thing, and either way counts. Which it is shows in
+     what they type: somebody who types everything also types the letters that are up, so those are stepped over, and somebody who
+     doesn't goes straight past them. It matters when half of a double letter is up, as in BALLRO_M in a toss-up. So with every letter,
+     everything typed so far is laid out again the likelier way, and what this person does is remembered for the next puzzle. Until
+     that's known, it's the way that fits the answer better.
+     path is the way the letters run: along the line, or on a crossword along one word after another, so a square where two words
+     cross comes up twice, and wd is the word of each step. pos is how far a person typing everything has come, and here is the empty
+     square that's next. log is all that was done: a letter, k for a tap on the square at step k, -1 - k for emptying it. lit is the
+     empty square the cursor was on for each letter. fresh: letters only.
+     holes are the words with something missing. whole: every copy of a called letter is up, as in a round at the wheel. */
+  const isB = i => o.open1.has(i), aim = k => { if (k >= 0) { o.here = k; o.cur = o.path[k] } };
+  const gap = k => { let a = -1; for (let j = 0; j < o.path.length; j++) if (isB(o.path[j]) && !o.g[o.path[j]]) { if (j >= k) return j; if (a < 0) a = j } return a };
+  const since = () => { o.from = { g: { ...o.g }, pos: o.pos, here: o.here, cur: o.cur }; o.log = []; o.lit = []; o.did = [] };
+  o.start = whole => {
+    o.g = {}; o.fill = true; o.blanks = o.hidden(); o.open1 = new Set(o.blanks); let w = 0; o.path = o.p.at ? o.p.at.flat() : [...o.t].flatMap((c, i) => isL(c) ? [i] : []); o.wd = o.p.at ? o.p.at.flatMap((w, n) => w.map(() => n)) : [...o.t].flatMap(c => c === " " ? (w++, []) : isL(c) ? [w] : []);
+    o.holes = new Set(o.path.flatMap((i, k) => isB(i) ? [o.wd[k]] : [])); o.cur = -1; o.here = o.pos = 0; o.fix = o.one = 0; o.whole = whole ?? o.whole; o.fresh = true; o.way = [1, 1]; aim(gap(0)); since(); o.paint()
+  };
+  /* Lays out all of it. all: 1 for somebody who types the letters that are up, too, 2 for leaving out words that are all there, 0 for only
+     what's missing. twice: 1 for typing a crossing letter again with the second word. mend: 1 if a tap on a filled square is for that
+     one letter only, and typing goes on where it was left. It returns how much speaks against typing everything (s) and against typing crossings twice (x), below zero for in
+     favor, and how many letters were too many. */
+  const lay = (all, twice, mend) => {
+    const n = { s: 0, x: 0, over: 0 }, T = o.t, W = o.path, f = o.from, same = (j, k) => o.wd[j] === o.wd[k]; let along = false, last = -1, left = -1, had = {}; Object.assign(o, { g: { ...f.g }, pos: f.pos, here: f.here, cur: f.cur, did: [] });
+    o.log.forEach((L, j) => {
+      if (L < 0) { aim(-1 - L); delete o.g[o.cur]; o.pos = o.here; o.did = []; last = left = -1; along = false; return }
+      if (L >= 0) {
+        had = { ...o.g };
+        /* A letter that's up passes the tap on to its word's next empty square. In a word that's all filled in, or on a full board, typing goes over
+           what's there, square by square. On a line that isn't full, one letter gets mended and typing goes on where it was left. */
+        const next = f => W.findIndex((i, k) => k >= L && same(k, L) && isB(i) && f(i)), e = next(i => !o.g[i]), t = isB(W[L]) ? L : e >= 0 ? e : next(() => 1); left = mend && t === L && o.g[W[L]] ? left < 0 ? o.pos : left : -1;
+        o.pos = L; o.did = []; last = -1; aim(t < 0 ? gap(L) : t); along = !mend && !o.one && !!o.g[o.cur] && (o.full() || !!o.p.at && !W.some((i, k) => same(k, L) && isB(i) && (!o.g[i] || k < o.here))); return
+      }
+      const was = [o.pos, o.here], on = k => { o.did.push([...was, -1, j]); o.pos = k; if (!along) aim(gap(k)) }; if (all > 1) while (o.pos < W.length && !o.holes.has(o.wd[o.pos])) o.pos++; const i = W[o.pos];
+      if (i != null && all && !isB(i) && T[i] === L) { n.s--; return on(o.pos + 1) }
+      /* typed for a square that was empty on screen, and that has the same letter from the other word now that all of it is laid out again */
+      const z = o.lit[j], y = z !== o.cur && had[z] && o.g[z] === L ? W.findIndex((i, k) => k >= o.pos && i === z) : -1; if (y >= 0) return on(y + 1);
+      if (i != null && twice && isB(i) && i !== o.cur && o.g[i] === L) { n.x--; return on(o.pos + 1) }
+      /* a called letter can't be missing, so somebody is typing everything and has lost step: go on after the next one that shows */
+      if (o.whole && [...o.vis].some(i => T[i] === L)) { const k = W.findIndex((i, k) => k >= o.pos && T[i] === L && !isB(i)); return on(k < 0 ? o.pos : k + 1) }
+      let a = 0, b = 0; for (let k = o.pos; k < o.here; k++) if (!isB(W[k])) a ||= o.holes.has(o.wd[k]); else b ||= !!o.g[W[k]]; if (a) n.s += 1.25; if (b) n.x += 1.25;
+      const c = o.cur; if (o.fresh && o.full()) n.over++; if (!o.g[c] || last !== c) o.did.push([...was, c, j, o.g[c]]); o.g[c] = L; last = c; o.pos = left < 0 ? o.here + 1 : left; left = -1;
+      const g = along ? W.findIndex((i, k) => k > o.here && same(k, o.here) && isB(i)) : -1; if (g < 0) along = false; aim(g < 0 ? gap(o.pos) : g)
+    }); return n
+  };
+  const WAYS = [[1, 1], [2, 1], [0, 1], [0, 0], [1, 0], [2, 0]], MEND = WAYS.map(w => [...w, 1]), ways = () => o.fresh ? WAYS : [...WAYS, ...MEND], usual = () => SET.fill || -.25, fits = () => o.blanks.reduce((n, i) => n + (o.g[i] ? o.g[i] === o.t[i] ? 1 : -1 : 0), 0);
   o.type = L => {
-    if (o.cur < 0) return; const T = o.t, W = o.path, i = W[o.pos], was = [o.pos, o.here], heard = o.raw?.length, shown = i => !o.blanks.includes(i), next = k => { o.did.push([...was, -1, heard]); o.pos = k; aim(gap(k)); o.paint() }; if (o.raw != null) o.raw += L;
-    if (i != null && (shown(i) ? T[i] === L : i !== o.cur && o.g[i] === L)) return next(o.pos + 1);
-    /* a called letter can't be missing, so somebody is typing everything and has lost step: go on after the next one that shows */
-    if (o.whole && [...o.vis].some(j => T[j] === L)) { const k = W.findIndex((j, k) => k >= o.pos && T[j] === L && shown(j)); return next(k < 0 ? o.pos : k + 1) }
-    const k = o.cur, last = [...o.did].reverse().find(x => x[2] >= 0); if (!o.g[k] || last?.[2] !== k) o.did.push([...was, k, heard]); o.g[k] = L; o.pos = o.here + 1; aim(gap(o.pos)); o.paint()
+    if (o.cur < 0) return; o.lit[o.log.length] = o.g[o.cur] ? -1 : o.cur; o.log.push(L); const a = lay(1, 1), fa = fits(), b = lay(2, 1), fb = fits(); let s = usual() + Math.min(a.s, b.s);
+    if (!SET.fill && !o.whole) { lay(0, 1); s = fits() - Math.max(fa, fb) || s } const all = s >= 0 && !o.whole ? 0 : b.s < a.s ? 2 : 1;
+    o.way = [all, (s >= 0 ? 1 : -.25) + lay(all, 1).x < 0 ? 1 : 0]; if (lay(...o.way).over) { const w = WAYS.find(w => !lay(...w).over); if (w) o.way = w; lay(...o.way) } o.paint()
   };
   /* Every tap on Erase clears a tile, the last one that was filled, along with the letters that were only stepped over since */
   o.del = () => {
-    let x, y; while ((x = o.did.pop()) && x[2] < 0) y = x; const z = x || y; if (z) { o.pos = z[0]; aim(z[1]); if (o.raw != null) o.raw = o.raw.slice(0, z[3]) }
-    if (x) delete o.g[x[2]]; else if (o.g[o.cur]) delete o.g[o.cur]; else { for (let k = o.here - 1; k >= 0; k--) if (o.blanks.includes(o.path[k])) { aim(k); delete o.g[o.cur]; break } o.pos = o.here } o.paint()
+    let x, y; while ((x = o.did.pop()) && x[2] < 0) y = x; const z = x || y, empty = k => { o.log.push(-1 - k); o.fresh = false }; if (z) { o.log = o.log.slice(0, z[3]); lay(...o.way) }
+    if (x) { if (x[4]) empty(z[1]) } else if (o.g[o.cur]) empty(o.here); else for (let k = o.here - 1; k >= 0; k--) if (isB(o.path[k])) { empty(k); break } lay(...o.way); o.paint()
   };
   o.full = () => o.blanks.every(i => o.g[i]);
   o.right = () => o.blanks.every(i => o.g[i] === o.t[i]);
+  /* Something to lock in: every square is filled, whichever way it's read. best puts the closest of those on the board. */
+  o.ready = () => { const r = o.full() || ways().some(w => !lay(...w).over && o.full()); lay(...o.way); return r };
+  o.best = () => { let m = 1 / 0, best = null; for (const w of [o.way, ...ways()]) { const over = lay(...w).over; if (o.full() && (!over || w === o.way) && o.wrong() < m) { m = o.wrong(); best = w } } if (best) o.way = best; lay(...o.way); o.paint(); return !!best };
   const inTurn = (s, ws) => !s && !ws.length || ws.some((w, k) => s.startsWith(w) && inTurn(s.slice(w.length), ws.filter((_, j) => j !== k)));
-  o.done = () => o.right() || !!o.raw && ([o.path, o.path.filter(i => o.blanks.includes(i)), o.blanks].some(a => o.raw === a.map(i => o.t[i]).join("")) || !!o.p.words && inTurn(o.raw, o.p.words));
+  /* The answer counts if any way of reading what was typed gives it, and a crossword's words count in any order */
+  o.done = () => {
+    const R = o.fresh && o.log.join(""), ok = o.right() || !!R && ([o.path, o.path.filter(isB), o.blanks].some(a => R === a.map(i => o.t[i]).join("")) || !!o.p.words && inTurn(R, o.p.words)) || ways().some(w => !lay(...w).over && o.right());
+    if (ok) { const s = Math.min(lay(1, 1).s, lay(2, 1).s), v = Math.sign(s); if (v && SET.fill !== v) { SET.fill = v; saveSet() } } else lay(...o.way); return ok
+  };
   o.wrong = () => o.blanks.filter(i => o.g[i] !== o.t[i]).length;
   o.stop = () => { o.fill = false; o.g = {}; o.cur = -1; o.paint() };
   /* put back what was typed before somebody looked at another way to answer */
-  o.back = g => { Object.assign(o.g, g); o.raw = null; const k = gap(0); o.pos = Math.max(0, k); aim(k); o.paint() };
+  o.back = g => { Object.assign(o.g, g); o.fresh = false; const k = gap(0); o.pos = Math.max(0, k); aim(k); since(); o.paint() };
   o.shake = () => { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake") };
-  /* go to one tile, by tapping it or when a finger slipped, and type on from there. Where two words cross, the word that starts
-     there goes first, and a second tap changes to the other one. */
+  /* go to one tile, by tapping it or when a finger slipped, and type on from there. Where two words cross, a word that starts there goes
+     first if it isn't filled in yet, then, for a letter that was typed, the word it was typed in, and otherwise the one with something
+     missing. A second tap changes to the other word. */
   o.at = i => {
-    const W = o.path, w = o.wd, ks = W.flatMap((x, k) => x === i ? [k] : []); if (!ks.length) return;
-    const k = ks.length < 2 ? ks[0] : o.pos === o.here && o.cur === i ? ks[(ks.indexOf(o.here) + 1) % ks.length] : ks.find(k => !k || w[k] !== w[k - 1]) ?? ks.find(k => w[k] === w[o.here]) ?? ks[0];
-    o.raw = null; o.did = []; o.pos = k; aim(o.blanks.includes(i) ? k : gap(k)); o.paint()
+    const W = o.path, w = o.wd, ks = W.flatMap((x, k) => x === i ? [k] : []), was = o.log.at(-1); if (!ks.length) return;
+    const now = was >= 0 && W[was] === i ? was : o.pos === o.here && o.cur === i ? o.here : -1, lacks = k => W.some((x, j) => w[j] === w[k] && isB(x) && !o.g[x]), starts = k => !k || w[k] !== w[k - 1];
+    const k = now >= 0 ? ks[(ks.indexOf(now) + 1) % ks.length] : [k => lacks(k) && starts(k), ...o.g[i] ? [] : [lacks, starts], () => 1].map(f => ks.find(f)).find(k => k != null);
+    o.fresh = false; if (was >= 0) o.log.pop(); o.log.push(k); lay(...o.way); o.paint()
   };
   el.addEventListener("click", e => { const i = +(e.target.dataset?.i ?? -1); if (o.fill && isL(o.t[i] || "")) o.at(i) });
   return o
@@ -501,17 +547,17 @@ function answer(p, o = {}) {
     let todo = [], held = 0; const close1 = () => {
       const bad = B.blanks.filter(i => B.g[i] !== B.t[i]), n = bad.length; if (slip || o.multi || B.blanks.length < 3 || n > Math.max(1, Math.floor(B.blanks.length / 7))) return false; slip = 1; again(); if (o.secs) { if (c.left < 8) c.add(8 - c.left); c.hold(); held = 1 }
       /* a neighbor on the keyboard, or two letters swapped, was a thumb and not a guess: go straight to it */
-      const swap = n === 2 && B.g[bad[0]] === B.t[bad[1]] && B.g[bad[1]] === B.t[bad[0]], thumb = swap || bad.every(i => besideKey(B.g[i], B.t[i])); if (thumb) { todo = bad; B.fix = 1; B.at(bad[0]) } say(thumb ? n > 1 ? "So close! A finger slipped. I've put you right on it: type those two again." : "So close! A finger slipped. I've put you right on it." : "So close! One letter is off. Tap its tile, then type the right one.", "olive", "wow"); return true
+      const swap = n === 2 && B.g[bad[0]] === B.t[bad[1]] && B.g[bad[1]] === B.t[bad[0]], thumb = swap || bad.every(i => besideKey(B.g[i], B.t[i])); if (thumb) { todo = bad; B.fix = 1; B.at(bad[0]) } else B.one = 1; say(thumb ? n > 1 ? "So close! A finger slipped. I've put you right on it: type those two again." : "So close! A finger slipped. I've put you right on it." : "So close! One letter is off. Tap its tile, then type the right one.", "olive", "wow"); return true
     };
     const lock = () => {
-      if (SET.ans === "type") { const mine = JSON.stringify(B.g); if (!B.full() || same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
+      if (SET.ans === "type") { if (!B.best()) return; const mine = JSON.stringify(B.g); if (same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
       const i = $("#spk"); if (!i?.value.trim() || same(i.value)) return; if (matches(i.value, p)) return fin({ ok: true });
       /* a phone mishears more often than people misspeak: the first near miss gets a second look, and time to say it again */
       if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); $("#spkN").hidden = false; i.focus(); return off2(i.value) }
       if (!more()) return fin({}); again(); i.value = ""; $("#spkN").hidden = true; i.placeholder = o.second ? "Not it. One more try, for half." : "Not it. Say another."; i.focus()
     };
     /* The right answer goes in by itself. Nobody loses a puzzle to a button. */
-    const key = k => { if (d || SET.ans !== "type") return; if (held) { held = 0; c.go() } if (k === "Backspace") B.del(); else if (k === "Enter") return lock(); else if (/^[A-Z]$/.test(k)) { B.type(k); snd.pop(); if (B.done()) return fin({ ok: true }); if (todo.length > 1) { todo = todo.slice(1); B.at(todo[0]) } else if (todo.length) { todo = []; B.fix = 0; B.paint() } if (o.multi && B.full()) lock() } const b = $("#lock"); if (b) b.disabled = !B.full() };
+    const key = k => { if (d || SET.ans !== "type") return; if (held) { held = 0; c.go() } if (k === "Backspace") B.del(); else if (k === "Enter") return lock(); else if (/^[A-Z]$/.test(k)) { B.type(k); snd.pop(); if (B.done()) return fin({ ok: true }); if (todo.length > 1) { todo = todo.slice(1); B.at(todo[0]) } else if (todo.length) { todo = []; B.fix = 0; B.paint() } if (o.multi && B.full()) lock() } const b = $("#lock"); if (b) b.disabled = !B.ready() };
     const draw = first => {
       const m = SET.ans; if (B.fill) { if (Object.keys(B.g).length) typed = { ...B.g }; B.stop() }
       const seg = `<div class="seg how" role="group" aria-label="How to answer">${[["type", "Type it"], ["speak", "Speak to phone"], ["aloud", "Say it aloud"]].map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${m === k}">${l}</button>`).join("")}</div>`;
@@ -520,7 +566,7 @@ function answer(p, o = {}) {
         : m === "speak" ? `<div class="spkw"><input class="fld" id="spk" placeholder="Tap here, then the microphone key" aria-label="Speak or type the whole answer" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"><button class="clr" id="spkX" type="button" aria-label="Clear it and say it again">×</button></div><p class="nearp" id="spkN" hidden>So close! Say it once more, or fix it here.</p><p class="hint">Use the microphone key on your phone's keyboard and say the whole answer. It goes in by itself when it hears it right.</p><button class="lnk2 howl" type="button" data-m="aloud">Just say it out loud instead</button>`
           : `<div class="mid"><span class="big">Say it loud</span><p class="hint">${o.multi ? "Guess out loud as often as you like." : "Say every word, exactly."} When you tap, the answer turns over, so be sure first. It's on your honor; nobody is listening.</p><button class="lnk2 howl" type="button" data-m="speak">Rather have the phone listen?</button></div>`) + foot);
       c.draw();
-      if (m === "type") { B.start(!!o.whole); if (typed) { B.back(typed); typed = null } $("#lock").disabled = !B.full() }
+      if (m === "type") { B.start(!!o.whole); if (typed) { B.back(typed); typed = null } $("#lock").disabled = !B.ready() }
       if (m === "speak") {
         const i = $("#spk"), off1 = () => { if (lag) { lag = false; i.placeholder = "Now the microphone key"; if (!d) c.go() } }; kbFocus(i); if (o.said) { i.value = o.said.trim(); o.said = "" }
         /* An iPhone only brings up its keyboard for a tap. In a round that starts by itself, the clock waits a moment for one. */
