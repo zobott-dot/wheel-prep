@@ -38,11 +38,17 @@ function home() {
   $("#mWeek").hidden = !w; if (w) $("#mWeek").innerHTML = weekCard(w); $("#mBack").hidden = !back; if (back) { $("#mBack").innerHTML = `Win ${WDAY(back.s)} back<small>Beat ${esc(back.f.name)} at one more night and ${WDAY(back.s)} is a tie. You go first, and set the number.</small>`; $("#mBack").onclick = () => named(() => { const r = winBack(back.s); play(...r, PLAYS[r.join("-")]?.all?.[back.f.name] || null) }) }
   $("#mRoadS").textContent = st ? `${st} of ${STARS} stars. Next stop: ${ROAD[nextStop()].n}` : "Fifteen little theaters, each with a twist and three stars"; later(gift, 500)
 }
-/* Ask for a name and a face once */
+/* Ask for a name and a face once. Beth and Carol have faces waiting. Anybody else picks one, here or in the dressing room if that's where they're going (face).
+   Look a is where everybody starts, and e is the one the game used to hand out without asking */
 function named(go, face) {
-  if (SET.name) return go();
+  if (SET.name) return face || SET.made || SET.face || !/^[ae]$/.test(SET.look) || SET.name === "Beth" ? go() : faced(go);
   page("Who's playing?", `<div class="card"><div class="twins">${[["Beth", "a"], ["Carol", "b"]].map(([n, l]) => `<button type="button" data-n="${n}">${CAST.figure(l, "happy")}<b>${n}</b></button>`).join("")}</div><label class="set"><span>Someone else? Type a first name.</span><input class="fld" id="nm" maxlength="12" autocomplete="given-name"></label><button class="btn pri" id="nmGo" type="button">That's me</button><p class="hint">It goes on your podium and on results you send. ${face ? "Your own face comes next." : "Soon you can put your own face up there, too."}</p></div>`);
-  const set = n => { n = clean(n); if (!n) return $("#nm").focus(); SET.name = n; if (!SET.made) SET.look = { Beth: "a", Carol: "b" }[n] || (SET.look === "a" ? "e" : SET.look); saveSet(); putOn(); go() }; $$("[data-n]").forEach(b => b.onclick = () => set(b.dataset.n)); $("#nmGo").onclick = () => set($("#nm").value); $("#nm").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") set($("#nm").value) }
+  const set = n => { n = clean(n); if (!n) return $("#nm").focus(); SET.name = n; if (!SET.made) SET.look = { Beth: "a", Carol: "b" }[n] || SET.look; saveSet(); putOn(); named(go, face) }; $$("[data-n]").forEach(b => b.onclick = () => set(b.dataset.n)); $("#nmGo").onclick = () => set($("#nm").value); $("#nm").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") set($("#nm").value) }
+}
+function faced(go) {
+  const t = performance.now(); page(`Hello, ${SET.name}!`, `<div class="card cast1"><h2>Which one is most like you?</h2><p class="hint">Tap one and we're off. You can change everything about it later.</p>${everyone()}</div>`);
+  /* the second half of a double tap on "That's me" isn't a choice */
+  $$("[data-look]").forEach(b => b.onclick = () => { if (performance.now() - t < 500) return; SET.look = b.dataset.look; SET.face = 1; saveSet(); putOn(); go() })
 }
 
 /* ---------- challenges: finishing, comparing, sending ---------- */

@@ -39,10 +39,13 @@ async function room(then) {
 const hers = (all = 1) => { const o = CAST.read(D.base); for (const k of ["prize", "neck", ...Object.keys(D.mine).filter(k => all || D.pics.calm && (/skin|tint/.test(k) || D.mine[k] === "photo"))]) o[k] = D.o[k]; return o };
 
 /* ---------- one: who to start from ---------- */
+/* everybody there is to choose from */
+const everyone = () => `<div class="looks">${[...CAST.looks].map((l, i) => `<button type="button" data-look="${l}" aria-label="Character ${i + 1}">${CAST.face(l, "calm")}</button>`).join("")}</div>`;
 function pickOne() {
-  dressPage(0, `<div class="card cast1"><h2>Pick a character to start from</h2><p class="hint">Go by the hair most like yours. Everything can change later.</p><div class="stand1" id="dFig"></div><div class="looks">${[...CAST.looks].map((l, i) => `<button type="button" data-look="${l}" aria-label="Character ${i + 1}">${CAST.face(l, "calm")}</button>`).join("")}</div><button class="btn pri" id="dNext" type="button">Start with this one</button></div>`);
+  dressPage(0, `<div class="card cast1"><h2>Pick a character to start from</h2><p class="hint">Go by the hair most like yours. Everything can change later.</p><div class="stand1" id="dFig"></div>${everyone()}<button class="btn pri" id="dNext" type="button">Start with this one</button></div>`);
   const draw = () => { $("#dFig").innerHTML = CAST.show({ ...CAST.build(D.o), heads: D.pics.calm && D.heads.calm ? { happy: D.heads.happy || D.heads.calm, calm: D.heads.calm } : null }, "happy", { figure: 1 }); $$("[data-look]").forEach(b => b.setAttribute("aria-pressed", b.dataset.look === D.base)) }; draw(); tools().catch(() => { });
-  $$("[data-look]").forEach(b => b.onclick = () => { D.base = b.dataset.look; D.o = hers(); snd.pop(); draw() }); $("#dNext").onclick = () => D.pics.calm ? (D.heads = {}, mirror()) : selfie("calm")
+  /* changing to a man takes the lashes and blush off, and changing back puts them on again. The switch at the mirror has the last word */
+  $$("[data-look]").forEach(b => b.onclick = () => { const was = CAST.man(D.base); D.base = b.dataset.look; D.o = hers(); if (CAST.man(D.base) !== was) D.set.plain = !was || D.o.more > 1 || D.base === "h"; snd.pop(); draw() }); $("#dNext").onclick = () => D.pics.calm ? (D.heads = {}, mirror()) : selfie("calm")
 }
 
 /* ---------- two: the selfie. mood says which face it is for ---------- */
@@ -63,8 +66,8 @@ async function develop(file, mood) {
   const m1 = lm ? lm.map(p => [+((p[0] - x0) * k).toFixed(1), +((p[1] - y0) * k).toFixed(1)]) : STANDIN(), pic = { src: out.toDataURL("image/jpeg", .86), lm: m1 }; let hint = null; if (lm) try { hint = ART.read(out, m1) } catch { }
   D.pics[mood] = pic; D.mood = mood; busy(""); if (mood !== "calm") { delete D.heads[mood]; D.tab = "moods"; return lm ? mirror(1) : lineUp(mood, 1) }
   /* a new face starts from a clean finish. Glasses and whiskers come and go with the photo, unless they were put on by hand */
-  D.heads = {}; D.deep = 0; D.set = { ...ART0, plain: !!hint?.beard || D.base === "h" }; D.tab = "face"; if (D.o.prize === 2) D.o.prize = 0;
-  if (hint) { D.set.iris = hint.eyes; if (D.mine.specs !== 1) { D.o.specs = ART.specs(out, m1) > .6 ? D.o.specs || 3 : 0; D.mine.specs = "photo" } if (D.mine.more !== 1 && (hint.beard || D.o.more > 1)) { D.o.more = hint.beard ? 3 : 0; D.mine.more = "photo" } }
+  D.heads = {}; D.deep = 0; D.set = { ...ART0, plain: !!hint?.beard || D.base === "h" || CAST.man(D.base) }; D.tab = "face"; if (D.o.prize === 2) D.o.prize = 0;
+  if (hint) { D.set.iris = hint.eyes; if (D.mine.specs !== 1) { D.o.specs = ART.specs(out, m1) > .6 ? D.o.specs || 3 : 0; D.mine.specs = "photo" } if (D.mine.more !== 1 && (hint.beard || D.o.more > 1)) { D.o.more = hint.beard ? D.o.more === 4 ? 4 : 3 : 0; D.mine.more = "photo" } }
   lm ? colors() : lineUp(mood, 1)
 }
 /* The points didn't land, or there was no face to be found: put them right on the photo itself */
@@ -77,7 +80,7 @@ function lineUp(mood, lost) {
 }
 
 /* ---------- the face, drawn ---------- */
-const headFor = m => { const own = m !== "calm" && !!D.pics[m], p = D.pics[own ? m : "calm"], K = CAST.pick; return ART.draw(ART.fit(p.lm), p.lm, { ...D.set, skin: K.skin[D.o.skin], hair: K.tint[D.o.tint], iris: ART.eyes[D.set.iris], bare: /bald|fade|crop/.test(K.hair[D.o.hair]) }, m, own) };
+const headFor = m => { const own = m !== "calm" && !!D.pics[m], p = D.pics[own ? m : "calm"], K = CAST.pick; return ART.draw(ART.fit(p.lm), p.lm, { ...D.set, skin: K.skin[D.o.skin], hair: K.tint[D.o.tint], iris: ART.eyes[D.set.iris], man: D.o.man, bare: /bald|fade|crop/.test(K.hair[D.o.hair]) }, m, own) };
 const wearing = (m, o = D.o, h = D.heads[m]) => CAST.show({ ...CAST.build(o), heads: D.pics.calm ? { [m]: h, calm: h } : null }, m);
 const paint = () => { const m = D.mood; if (D.pics.calm) { try { D.heads[m] = headFor(m) } catch { D.pics = {}; D.heads = {} } } const G = $("#dGlass"); if (G) G.innerHTML = wearing(m) };
 const redo = () => { D.heads = {}; paint() };
