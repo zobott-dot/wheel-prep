@@ -167,9 +167,11 @@ let uid = 0;
 CAST.face = (k, mood = "calm", o = {}) => { const w = who(k), id = "f" + ++uid, [back, body, head, front] = parts(w, mood, id, 0, o.blank); return `<svg viewBox="0 0 100 100" aria-hidden="true" class="face${k === "me" ? " is-me" : ""}" data-m="${mood}"><defs><clipPath id="${id}"><circle cx="50" cy="50" r="50"/></clipPath></defs><g clip-path="url(#${id})">${BACK[w.bg] || `<rect width="100" height="100" fill="${w.bg}"/>`}<g class="bob">${back}${body}${head}${front}</g></g></svg>` };
 /* ---------- a full figure for the big moments: arms up, or a shrug ---------- */
 CAST.figure = (k, mood = "happy", o = {}) => {
-  const w = who(k), c = w.wear[1], up = mood === "happy" || mood === "wow", p = w.heads && (w.heads[mood] || w.heads.calm), skin = p ? p.skin : w.skin, [back, body, head, front] = parts(w, mood, "g" + ++uid, 1, o.blank);
+  /* cream clothes would melt into the cream card behind them, so a figure wears a shade darker */
+  let w = who(k); if (w.wear[1] === "#fff3da") w = { ...w, wear: [w.wear[0], "#e9d8b4", w.wear[2]] };
+  const c = w.wear[1], up = mood === "happy" || mood === "wow", p = w.heads && (w.heads[mood] || w.heads.calm), skin = p ? p.skin : w.skin, [back, body, head, front] = parts(w, mood, "g" + ++uid, 1, o.blank);
   const arm = up ? `<path d="M22 92C4 80-6 52-8 24" /><path d="M78 92c18-12 28-40 30-68"/>` : `<path d="M20 92C4 96-10 88-16 74"/><path d="M80 92c16 4 30-4 36-18"/>`, hands = up ? `<circle cx="-8" cy="20" r="8"/><circle cx="108" cy="20" r="8"/>` : `<circle cx="-17" cy="70" r="8"/><circle cx="117" cy="70" r="8"/>`;
-  return `<svg viewBox="-28 0 156 102" aria-hidden="true" class="figure${k === "me" ? " is-me" : ""}" data-m="${mood}"><g class="bob"><g fill="none" stroke="${c === "#fff3da" ? "#e9d8b4" : c}" stroke-width="15" stroke-linecap="round">${arm}</g><g fill="${skin}">${hands}</g>${back}${body}${head}${front}</g></svg>`
+  return `<svg viewBox="-28 0 156 102" aria-hidden="true" class="figure${k === "me" ? " is-me" : ""}" data-m="${mood}"><g class="bob"><g fill="none" stroke="${c}" stroke-width="15" stroke-linecap="round">${arm}</g><g fill="${skin}">${hands}</g>${back}${body}${head}${front}</g></svg>`
 };
 /* A prize goes where it belongs: around the neck, or on the head. off: a second tap takes it back off */
 CAST.don = (o, i, off) => { const n = PICK.neck.indexOf(i), was = ROUND.includes(o.prize) ? 0 : o.prize; return !i ? { ...o, prize: 0, neck: 0 } : n > 0 ? { ...o, prize: was, neck: off && o.neck === n ? 0 : n } : { ...o, prize: off && o.prize === i ? 0 : i } };
