@@ -97,6 +97,15 @@ const snd = {
   bell: () => [0, .25, .5].forEach(a => tone(1760, .22, "sine", .14, a)), star: k => tone([784, 988, 1319][k] || 784, .4, "triangle", .16), up: k => tone(440 * 1.06 ** (k || 0), .05, "sine", .06), open: () => [392, 494, 587, 784].forEach((f, i) => tone(f, .34, "triangle", .1, i * .13))
 };
 
+/* ---------- the phone itself ---------- */
+/* An iPhone only shows a button as pressed on a page that listens for touches */
+document.addEventListener("touchstart", () => { }, { passive: true });
+/* The screen stays on during a game, because a phone that locks also cuts the sound off. Three minutes without a tap and it may sleep. */
+let LOCK = null, NAP = 0;
+const doze = () => { clearTimeout(NAP); LOCK?.then(l => l?.release()).catch(() => { }); LOCK = null };
+const stayUp = () => { if (!navigator.wakeLock) return; clearTimeout(NAP); NAP = setTimeout(doze, 18e4); if (LOCK) return; const off = () => { if (LOCK === mine) LOCK = null }, mine = LOCK = navigator.wakeLock.request("screen").then(l => { l.onrelease = off; return l }, off) };
+for (const e of ["touchend", "click", "keydown"]) addEventListener(e, () => document.body.dataset.view === "play" ? stayUp() : doze(), true); // Safari only says yes as a finger lifts
+
 /* ---------- timers that all stop when a game is left ---------- */
 let gen = 0, fast = false, keyH = null;
 const T = new Set();
@@ -121,7 +130,7 @@ const rig = {
   n: 60, b: [], k: -1,
   build() { const r = $("#rig"); r.innerHTML = Array.from({ length: this.n }, (_, i) => `<i style="--n:${i}"></i>`).join(""); this.b = [...r.children]; this.lay(); const ro = new ResizeObserver(() => this.lay()); ro.observe($("#marq")) },
   /* evenly spaced, clockwise from the top center */
-  lay() { const m = $("#marq"), w = m.clientWidth - 14, h = m.clientHeight - 14; if (w < 20) return; const P = 2 * (w + h); this.b.forEach((e, i) => { let d = (i + .5) * P / this.n + w / 2, x, y; d %= P; if (d < w) { x = d; y = 0 } else if (d < w + h) { x = w; y = d - w } else if (d < 2 * w + h) { x = 2 * w + h - d; y = h } else { x = 0; y = P - d } e.style.transform = `translate(${(x + 7).toFixed(1)}px,${(y + 7).toFixed(1)}px)` }) },
+  lay() { const m = $("#marq"), q = parseFloat(getComputedStyle(m).paddingTop) / 2 || 7, w = m.clientWidth - 2 * q, h = m.clientHeight - 2 * q; if (w < 20) return; const P = 2 * (w + h); this.b.forEach((e, i) => { let d = (i + .5) * P / this.n + w / 2, x, y; d %= P; if (d < w) { x = d; y = 0 } else if (d < w + h) { x = w; y = d - w } else if (d < 2 * w + h) { x = 2 * w + h - d; y = h } else { x = 0; y = P - d } e.style.transform = `translate(${(x + q).toFixed(1)}px,${(y + q).toFixed(1)}px)` }) },
   set(c) { $("#rig").className = c; this.k = -1; if (c !== "clock") this.b.forEach(e => e.className = "") },
   idle() { this.set("idle") },
   clock(f) { const k = Math.ceil(Math.max(0, Math.min(1, f)) * this.n); if (k === this.k) return; if (this.k < 0) $("#rig").className = "clock"; this.k = k; this.b.forEach((e, i) => { const on = i >= this.n - k; e.className = on ? k <= 5 ? "on hot" : "on" : "" }) },
@@ -260,16 +269,33 @@ const wheel = {
   WB.addEventListener("pointerdown", e => { if (!wheel.live) return; const b = WH.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, at = v => Math.atan2(v.clientY - y, v.clientX - x) * 180 / Math.PI; f = { at, a: at(e), t: e.timeStamp, v: 0, d: 0 }; try { WB.setPointerCapture(e.pointerId) } catch { } });
   WB.addEventListener("pointermove", e => { if (!f || !wheel.live) return; const a = f.at(e), d = mid(a - f.a), dt = Math.max(1, e.timeStamp - f.t); const was = Math.floor(((WH.rot || 0) + 7.5) / 15); WH.rot = (WH.rot || 0) + d; if (Math.floor((WH.rot + 7.5) / 15) !== was) snd.tick(.6); WH.style.transform = `rotate(${WH.rot}deg)`; f.v = f.v * .6 + d / dt * 1000 * .4; f.d += Math.abs(d); f.a = a; f.t = e.timeStamp });
   const up = e => { if (!f) return; const g = f; f = null; if (!wheel.live || e.type === "pointercancel") return; const v = e.timeStamp - g.t > 120 ? 0 : g.v; if (g.d < 4 || Math.abs(v) > 45) { wheel.power = g.d < 4 ? .5 : Math.min(1, Math.abs(v) / 700); wheel.dir = v < -45 ? -1 : 1; wheel.live() } else say("Give it a real flick, or tap Spin.") };
-  WB.addEventListener("pointerup", up); WB.addEventListener("pointercancel", up)
+  WB.addEventListener("pointerup", up); WB.addEventListener("pointercancel", up);
+  /* A flick that starts near the side of an iPhone is a spin, not Safari's swipe to the last page */
+  $("#play").addEventListener("touchstart", e => { if (wheel.live && e.touches[0].clientY > WB.getBoundingClientRect().top && !e.target.closest("button")) e.preventDefault() }, { passive: false })
 }
 
 /* ---------- the stage: big moments, prompts and answering ---------- */
 const P = $("#panel"), STG = $("#stage");
 const scene = s => { STG.className = s; MASK.classList.remove("on") }; // "wheel" or "spot"
 const light = k => document.body.dataset.light = k; // the color of the curtain
-const panel = (html, cls = "sheet") => { P.className = cls; P.innerHTML = html; document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")) };
+const panel = (html, cls = "sheet") => { P.className = cls; P.innerHTML = html; document.body.classList.toggle("typing", !!P.querySelector(".kb,#spk,.tab,.pad.any")); document.body.classList.toggle("tabbed", !!P.querySelector(".tab")); fit() };
+/* Nothing on the play screen may end up out of reach. When it's all too tall for the phone, the host's line steps aside if it
+   only says what the buttons already show, then the price in a speed round, then the podiums, but only when that helps. If it
+   still doesn't fit, the page scrolls and starts at the bottom, where the buttons are. */
+const PLAIN = /^$|^Call (a consonant|any letter)\.$|^Which vowel\?$|^Pick |^And one vowel|^Type just|^Fill in every|^Say (every word|the whole)/, RULER = $("#ruler");
+const over = () => { let o = $("#app").offsetHeight - RULER.offsetHeight - 1; for (const e of [P, ...P.querySelectorAll(".tab")]) { const b = e.getBoundingClientRect(); for (const c of e.children) { const r = c.getBoundingClientRect(); if (r.height) o = Math.max(o, r.bottom - b.bottom - 1, b.top - r.top - 24) } } return o };
+function fit() {
+  const c = document.body.classList, up = scrollY > 1; c.remove("nosay", "notkt", "nopods"); if (document.body.dataset.view !== "play" || c.contains("kbopen")) return;
+  let o = over(); const s = $("#say"), without = k => { if (o <= 0) return; c.add(k); const n = over(); if (n < o) o = n; else c.remove(k) };
+  if (o > 0) {
+    const plain = PLAIN.test(s.hidden ? "" : s.lastElementChild.textContent), any = P.querySelector(".pad.any"); if (plain) without("nosay"); if (any) without("notkt");
+    if (o > 0 && plain && !any) { c.remove("nosay"); o = over(); without("nopods"); without("nosay") } else without("nopods")
+  }
+  if (o > 0) scrollTo(0, 1e4); else if (up) scrollTo(0, 0)
+}
+addEventListener("resize", () => fit()); document.fonts?.ready.then(() => fit());
 /* The line under the board: who is speaking, and what they say */
-const say = (t, who = "olive", mood = "calm") => { const s = $("#say"), k = who + mood; if (s.dataset.k !== k) { s.dataset.k = k; s.firstElementChild.innerHTML = CAST.face(who, mood, { id: "say" }) } s.lastElementChild.textContent = t; s.classList.toggle("other", who !== "olive"); s.hidden = !t };
+const say = (t, who = "olive", mood = "calm") => { const s = $("#say"), k = who + mood; if (s.dataset.k !== k) { s.dataset.k = k; s.firstElementChild.innerHTML = CAST.face(who, mood, { id: "say" }) } s.lastElementChild.textContent = t; s.classList.toggle("other", who !== "olive"); s.hidden = !t; if (document.body.classList.contains("nosay") ? P.onclick : over() > 0) fit() };
 /* A card that slams onto the stage and leaves by itself */
 const splash = async (html, o = {}) => {
   $$("#splash").forEach(e => e.remove()); const e = document.createElement("div"); e.id = "splash"; e.className = o.cls || ""; e.innerHTML = html; if (o.bg) e.style.setProperty("--b", o.bg); if (o.ink) e.style.setProperty("--i", o.ink); STG.append(e);
@@ -282,7 +308,7 @@ const party = (n = 40, two) => { if (calm.matches) return; const f = document.cr
 const curtainUp = () => { snd.open(); if (calm.matches) return; const d = document.createElement("div"); d.className = "drape"; d.innerHTML = "<i></i><i></i>"; document.body.append(d); setTimeout(() => d.remove(), 1500) };
 /* A tap on a button must not close the keyboard first: the page would move and the tap would miss */
 document.addEventListener("mousedown", e => { if (document.body.classList.contains("kbopen") && e.target.closest?.("button")) e.preventDefault() }, true);
-const kbFocus = el => { el.addEventListener("focus", () => document.body.classList.add("kbopen")); el.addEventListener("blur", () => document.body.classList.remove("kbopen")) };
+const kbFocus = el => { el.addEventListener("focus", () => document.body.classList.add("kbopen")); el.addEventListener("blur", () => { document.body.classList.remove("kbopen"); fit() }) };
 
 /* Heard letters: a phone writes "tea" when you say T */
 const HEAR = { hey: "A", eh: "A", ay: "A", bee: "B", be: "B", see: "C", sea: "C", dee: "D", he: "E", eff: "F", gee: "G", aitch: "H", age: "H", eye: "I", jay: "J", kay: "K", okay: "K", ok: "K", el: "L", ell: "L", elle: "L", em: "M", en: "N", end: "N", and: "N", oh: "O", owe: "O", pee: "P", pea: "P", cue: "Q", queue: "Q", are: "R", our: "R", ar: "R", ess: "S", yes: "S", tea: "T", tee: "T", you: "U", vee: "V", we: "V", double: "W", ex: "X", why: "Y", zee: "Z", zed: "Z" };
@@ -347,7 +373,7 @@ const fillIn = p => SET.ans === "aloud" ? "Say every word, just as it reads." : 
 function answer(p, o = {}) {
   return new Promise(res => {
     let d = 0, late = 0, two = 0, slip = 0, moved = 0; const c = o.secs ? Clock(o.secs, up) : NOCLOCK, g = gen;
-    const fin = r => { if (d || g !== gen) return; d = 1; c.off(); document.body.classList.remove("typing"); keyH = null; P.onclick = null; P.replaceChildren(); P.className = ""; if (!r.keep) B.stop(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); res({ ok: false, left: c.left, two, ...r }) };
+    const fin = r => { if (d || g !== gen) return; d = 1; c.off(); document.body.classList.remove("typing"); keyH = null; P.onclick = null; P.replaceChildren(); P.className = ""; if (!r.keep) B.stop(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); fit(); res({ ok: false, left: c.left, two, ...r }) };
     function up() {
       if (SET.ans === "type" && Object.keys(B.g).length) { if (B.full()) return fin({ ok: B.right(), timeout: !B.right() }); if (!late) { late = 1; say("Time! Go on, finish the word you started.", "olive", "wow"); return c.add(o.multi ? 4 : 6) } }
       if (SET.ans === "speak") { const i = $("#spk"); if (i && i.value.trim()) { if (matches(i.value, p)) return fin({ ok: true }); if (!late) { late = 1; return c.add(3) } } }
@@ -368,7 +394,7 @@ function answer(p, o = {}) {
       const seg = `<div class="seg how" role="group" aria-label="How to answer">${[["type", "Type it"], ["speak", "Speak to phone"], ["aloud", "Say it aloud"]].map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${m === k}">${l}</button>`).join("")}</div>`;
       const foot = `<div class="row">${o.back ? '<button class="btn ghost" type="button" data-b="1">Never mind</button>' : o.pass ? '<button class="btn ghost" type="button" data-x="1">Skip it</button>' : ""}<button class="btn ghost howb" type="button" data-how="1">${m === "type" ? "Say it" : "Type it"}<small>instead</small></button><button class="btn pri" type="button" id="lock">${m === "aloud" ? "I said it" : "Lock it in"}</button></div>`;
       panel(seg + (m === "type" ? `<div class="kb">${["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].map((r, i) => `<div>${[...r].map(l => `<button type="button" data-k="${l}">${l}</button>`).join("")}${i === 2 ? '<button type="button" class="del" data-k="Backspace">Erase</button>' : ""}</div>`).join("")}</div>`
-        : m === "speak" ? `<input class="fld" id="spk" placeholder="Tap here, then the keyboard microphone" aria-label="Speak or type the whole answer" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"><p class="hint">Use the microphone key on your phone's keyboard and say the whole answer. It goes in by itself when it hears it right.</p><button class="lnk2 howl" type="button" data-m="aloud">Just say it out loud instead</button>`
+        : m === "speak" ? `<input class="fld" id="spk" placeholder="Tap here, then the microphone key" aria-label="Speak or type the whole answer" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"><p class="hint">Use the microphone key on your phone's keyboard and say the whole answer. It goes in by itself when it hears it right.</p><button class="lnk2 howl" type="button" data-m="aloud">Just say it out loud instead</button>`
           : `<div class="mid"><span class="big">Say it loud</span><p class="hint">Say every word, exactly. Then tap the button and check yourself against the board. It's on your honor; nobody is listening.</p><button class="lnk2 howl" type="button" data-m="speak">Rather have the phone listen?</button></div>`) + foot);
       c.draw();
       if (m === "type") { B.start(!!o.whole); $("#lock").disabled = !B.full() }
