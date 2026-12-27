@@ -13,13 +13,13 @@ const HUD = { key: "", val: [] };
 const face = (who, m) => CAST.face(who, m, { id: "p" });
 const roll = (el, a, b, ms = 520) => { const me = el.roll = {}; if (a == null || a === b || fast || calm.matches) { el.textContent = money(b); return } const g = gen, t0 = performance.now(), f = n => { if (g !== gen || !el.isConnected || el.roll !== me) return; const k = Math.min(1, Math.max(0, (n - t0) / ms)); el.textContent = money(a + (b - a) * (1 - (1 - k) ** 2)); if (k < 1) requestAnimationFrame(f) }; requestAnimationFrame(f) };
 /* Podiums are built once and then updated in place, so nothing that is moving gets cut off. g.word shows words where the money
-   goes, and g.lab names the bulbs when they aren't turns. */
+   goes, one for everybody or one each, and g.lab names the bulbs when they aren't turns. */
 function pods(g, quick) {
   const n = g.names.length, el = $("#pods"), key = [n, ...g.names, ...g.who].join();
   if (HUD.key !== key || el.children.length !== n) { HUD.key = key; HUD.val = []; el.className = "p" + n; el.innerHTML = Array.from({ length: n }, (_, i) => `<div class="pod"><span class="pf">${face(g.who[i], "calm")}</span><span class="pn${g.names[i].length > 9 ? " long" : ""}">${esc(g.names[i])}</span><b class="pv"></b><em class="pt"></em></div>`).join("") }
   [...el.children].forEach((e, i) => {
-    e.classList.toggle("on", g.turn === i); const v = g.bank ? g.bank[i] : g.tot[i], b = e.querySelector(".pv"); if (g.word) { b.roll = 0; b.textContent = g.word } else if (!b.classList.contains("drop")) roll(b, quick ? null : HUD.val[i], v); HUD.val[i] = v; b.classList.toggle("long", (g.word || money(v)).length > 6);
-    const own = ["mil", "wild", "prize"].filter(k => g[k]?.[i]).map(CAST.piece).join(""), t = (g.bank ? n > 1 || g.tot[i] ? `<s${n > 1 && g.tot[i] >= 1e4 ? ' class="far"' : ""}>Total ${money(g.tot[i])}</s>` : "" : n === 1 && g.lives == null ? "tonight" : "") + (g.lives != null ? `${n === 1 ? `<s>${g.lab || "Turns"}</s>` : ""}<span class="bulbs" role="img" aria-label="${plural(g.lives, g.lab ? "bulb" : "turn")} left">${Array.from({ length: g.max || 4 }, (_, j) => `<u class="${j < g.lives ? "lit" : ""}"></u>`).join("")}</span>` : "") + own, p = e.querySelector(".pt"); if (p.dataset.t !== t) { p.dataset.t = t; p.innerHTML = t }
+    e.classList.toggle("on", g.turn === i); const v = g.bank ? g.bank[i] : g.tot[i], b = e.querySelector(".pv"), w = Array.isArray(g.word) ? g.word[i] : g.word; if (w) { b.roll = 0; b.textContent = w } else if (!b.classList.contains("drop")) roll(b, quick ? null : HUD.val[i], v); HUD.val[i] = v; const wide = (w || money(v)).length; b.classList.toggle("long", wide > 6); b.classList.toggle("xl", wide > 7);
+    const own = ["mil", "wild", "prize"].filter(k => g[k]?.[i]).map(CAST.piece).join(""), t = (g.bank ? n > 1 || g.tot[i] ? `<s${n > 1 && g.tot[i] >= 1e4 ? ' class="far"' : ""}><i>Total </i>${money(g.tot[i])}</s>` : "" : n === 1 && g.lives == null ? "tonight" : "") + (g.lives != null ? `${n === 1 ? `<s>${g.lab || "Turns"}</s>` : ""}<span class="bulbs" role="img" aria-label="${plural(g.lives, g.lab ? "bulb" : "turn")} left">${Array.from({ length: g.max || 4 }, (_, j) => `<u class="${j < g.lives ? "lit" : ""}"></u>`).join("")}</span>` : "") + own, p = e.querySelector(".pt"); if (p.dataset.t !== t) { p.dataset.t = t; p.innerHTML = t }
   })
 }
 const podEl = i => $("#pods").children[i];
@@ -95,7 +95,7 @@ async function tableau(S, o, label = "Next") {
 const dropVal = (n, len) => 1000 + Math.round(20 * (1 - n / len)) * 100;
 async function toss(S, p, o) {
   const N = S.names.length, riv = o.rivals ? Array.from({ length: N - 1 }, (_, i) => i + 1).filter(w => !o.who || o.who.includes(w)) : [], shut = t => panel(`<div class="mid"><span class="big">${t}</span></div>`, "open"); B.set(p); scene("spot"); const ord = shuf(B.hidden(), o.r || Math.random), len = ord.length, out = Array(N).fill(0); let n = 0;
-  const rest = riv.length > 1 ? "The others" : riv.length ? nm(S, riv[0]) : "", F = S.names.map((_, w) => w ? foe(S, w) : 0), at = w => o.at ? o.at[w - 1] : F[w].buzz, val = () => o.drop ? dropVal(n, len) : o.val, done = r => { o.clock?.hold(); return { n, len, who: -1, ...r } }, ready = () => n >= Math.min(3, len - 2); NOW = { k: "toss", easy: !!o.lesson };
+  const rest = riv.length > 1 ? "The others" : riv.length ? nm(S, riv[0]) : "", F = S.names.map((_, w) => w ? foe(S, w) : 0), at = w => o.at ? o.at[w - 1] : F[w].buzz, val = () => o.drop ? dropVal(n, len) : o.val, done = r => { o.clock?.hold(); return { n, len, who: -1, ...r } }, ready = () => n >= Math.min(3, len - 2); NOW = { ...NOW, k: "toss", easy: !!o.lesson };
   const button = () => out[0] ? `<div class="mid"><span class="big">Locked out</span><p class="hint">${rest} can still answer.</p></div>` : `<div class="mid"><button class="buzz" type="button" ${ready() ? "" : "disabled"}>Buzz in${o.drop ? `<small id="bv">${money(val())}</small>` : ""}</button></div><p class="hint low">${o.tip || "Buzz the moment you know it."}</p>`;
   while (true) {
     const what = await new Promise(r => {
@@ -209,9 +209,10 @@ function soloRun(p, k, m, seed, log, on) {
   return s
 }
 /* What Olive says on somebody's very first puzzle: one thing at a time, with the button to press pulsing */
+const NOTIT = x => /^That's not/.test(x.last); // just answered wrong, so another letter first
 const GUIDE = {
-  menu: x => (x.last ? x.last + " " : "") + (x.spins < 1 ? "This wheel is yours. Flick it with a finger, or tap Spin." : x.shown >= .6 ? "Can you read it yet? Tap Solve and that money is yours." : x.vowels < 1 && x.bank >= 250 && x.v ? "Now buy a vowel. It costs $250, and there's no wheel to worry about." : x.vowels && x.bank >= 250 && x.v ? "Spin for another letter, or buy another vowel." : "Spin again for another letter."),
-  tap: x => x.spins < 1 ? "spin" : x.shown >= .6 ? "solve" : x.vowels < 1 && x.bank >= 250 && x.v ? "buy" : "spin",
+  menu: x => (x.last ? x.last + " " : "") + (x.spins < 1 ? x.last ? "Flick the wheel for a letter, or tap Spin." : "This wheel is yours. Flick it with a finger, or tap Spin." : x.shown >= .6 && !NOTIT(x) ? "Can you read it yet? Tap Solve and that money is yours." : x.vowels < 1 && x.bank >= 250 && x.v ? "Now buy a vowel. It costs $250, and there's no wheel to worry about." : x.vowels && x.bank >= 250 && x.v ? "Spin for another letter, or buy another vowel." : "Spin again for another letter."),
+  tap: x => x.spins < 1 ? "spin" : x.shown >= .6 && !NOTIT(x) ? "solve" : x.vowels < 1 && x.bank >= 250 && x.v ? "buy" : "spin",
   cons: (v, L) => `Now tap a letter you think is in there. ${L.length > 1 ? `${L[0]} and ${L[1]} turn` : L[0] + " turns"} up a lot.`, vow: L => L === "E" ? "E is the letter you'll meet most often. Tap it." : `Which vowel? ${L} looks good to me.`
 };
 async function soloRound(S, p, k, m = {}) {
@@ -240,7 +241,7 @@ async function soloRound(S, p, k, m = {}) {
       const [act, arg] = a.split(/:(.*)/s);
       if (act === "solve") {
         seen = B.shown(); say(fillIn(p)); const q = arg && matches(arg, p) ? { ok: true } : await answer(p, { secs: G ? 0 : solveSecs(), back: true, whole: true, said: arg, open: () => { if (kept1(S)) { S.part = { log: log + "85" }; keep(S) } } }); if (q.back) { last = ""; say("Back to you."); continue }
-        ST.solve[0]++; if (q.ok) { ST.solve[1]++; ST.solve[2] += seen } saveST(); if (q.ok) { jot("9"); break } q.timeout ? clocked++ : lost.wrong++; const had = st.ride && st.bank; spoiled = !!q.spoiled; jot(spoiled ? "85" : "8"); if (spoiled) { snd.no(); mood(S, 0, "oops"); break } say((q.timeout ? "The clock beat you to it." : "That's not it.") + (had ? " The Express takes it all." : "") + turns(st.lives), "olive", "oops"); await miss("", 0, had); hud(); continue
+        ST.solve[0]++; if (q.ok) { ST.solve[1]++; ST.solve[2] += seen } saveST(); if (q.ok) { jot("9"); break } q.timeout ? clocked++ : lost.wrong++; const had = st.ride && st.bank; spoiled = !!q.spoiled; jot(spoiled ? "85" : "8"); if (spoiled) { snd.no(); mood(S, 0, "oops"); break } say((q.timeout ? "The clock beat you to it." : "That's not it.") + (had ? " The Express takes it all." : "") + turns(st.lives), "olive", "oops"); await miss("", 0, had); last = `That's not it.${turns(st.lives)}`; hud(); continue
       }
       if (act === "buy" || VOW.includes(act)) {
         /* a vowel that's already up costs nothing to ask for, just as its key can't be tapped */
@@ -265,7 +266,7 @@ async function soloRound(S, p, k, m = {}) {
   /* paid: a Mystery wedge that turned over to $10,000, or a solve on the Express */
   let paid = win && st.ride; soloRun(p, k, m, S.seed, log, e => { if (e.ch === "1" && e.good) paid = true });
   const out = { log, win, cash, seen, wasted, spins, vowels, busts, lives: st.lives, max, top, worst, secs, clocked, cost: VP, risk: risk(layout(k, m)), lost, used: [...st.used], off, paid, spoiled, clean: st.lives === max };
-  if (win) { B.win(); solved(S, p, seen); tenth1(); stub("first"); if (st.ride) stub("ride"); if (!wasted && !busts && st.lives === max && spins > 1) stub("clean"); if (worst >= 3000) stub("back"); say(`You solved it: ${full(p)}!`, "olive", "happy"); out.show = { mood: "happy", count: cash, sub: once("solve1") ? `Your first solve${SET.name ? ", " + SET.name : ""}! ${seen < .5 ? "More than half of it was hidden, and you read it anyway." : "Isn't that a lovely sound?"}` : praise(seen) + (st.bank < 1000 ? least : ""), mark: mark(seen, st.lives === max && spins > 1) } }
+  if (win) { B.win(); solved(S, p, seen); tenth1(); stub("first"); if (st.ride) stub("ride"); if (!wasted && !busts && st.lives === max && spins > 1) stub("clean"); if (worst >= 3000) stub("back"); say(`You solved it: ${full(p)}!`, "olive", "happy"); out.show = { mood: "happy", count: cash, sub: (once("solve1") ? `Your first solve${SET.name ? ", " + SET.name : ""}! ${seen < .5 ? "More than half of it was hidden, and you read it anyway." : "Isn't that a lovely sound?"}` : praise(seen)) + (st.bank < 1000 ? least : ""), mark: mark(seen, st.lives === max && spins > 1) } }
   else { B.all(); snd.no(); mood(S, 0, "oops", 4000); say(spoiled ? `It was ${full(p)}. Once the answer has turned over, the round is done.` : `Out of turns. It was ${full(p)}.`, "olive", "oops"); out.show = { mood: "oops", head: spoiled ? "Next time" : "Out of turns", sub: spoiled ? "Honest scoring. That's the only kind that helps." : worst ? `${money(worst)} went with that Bankrupt. It happens to the best.` : vary("lost", OLIVE.lost) } }
   if (win || !G) step("wheel"); if (!G) coach(S, p, out); return out
 }
@@ -395,7 +396,7 @@ async function wheelRound(S, k, p) {
     if (Z.val == null) {
       skip = fast = false; panel(""); snd.bell(); rig.win(); say("The bell! Time is short, so here comes the final spin.", "olive", "wow"); hud(); await splash("<b>Final spin</b>", { bg: GC[0], ink: GC[1], ms: 1000, k: "bell" });
       if (turn === 0) { say("Your spin sets the price for every consonant."); await ask('<div class="acts"><button class="btn pri" type="button" data-v="spin">Final spin</button></div>', { cls: "bare", wheel: true }) } else say(`${nm(S, turn)} takes the final spin.`, S.who[turn]);
-      const go = []; do go.push(throw1()); while (typeof go[go.length - 1].x !== "number"); const r = go[go.length - 1]; Z.val = r.v + 1000; save();
+      const go = []; do go.push(throw1()); while (typeof go[go.length - 1].x !== "number"); const r = go[go.length - 1]; Z.val = r.v + 1000; Z.peg = r.peg; save();
       for (const x of go) { await roll1(turn, x, 2200); if (x !== r) { say("No good. Again.", "olive", "oops"); await wait(700); wheel.unlit() } } await landed(S, turn, r); say(`${money(r.v)} plus $1,000: ${money(Z.val)} for every consonant. Vowels are free.`); await next("Start the speed round", `<div class="mid price"><span class="big">${money(Z.val)}</span><p class="hint">Call a letter. If it's there, solve or pass.</p></div>`)
     }
     const val = Z.val; NOW = { k: "bell", foes: N - 1 }; while (true) {
@@ -405,8 +406,8 @@ async function wheelRound(S, k, p) {
         Z.seenAt = B.shown(); say("Quick: do you know it?"); const g = await ask('<div class="mid"><span class="big" id="clkN"></span></div><div class="row"><button class="btn pri" type="button" data-v="y">I know it</button><button class="btn" type="button" data-v="n">Pass</button></div>', { secs: SET.call ? 5 : 0 });
         if (g === "y") { say(fillIn(p)); const j = judged(await answer(p, { secs: Math.max(12, solveSecs()), whole: true, open: () => { Z.out = 1; save() } })); Z.out = 0; if (j === "win") return 0; if (j === "spoiled") return 1; Z.know = 0; turn = 1; save(); await read(); continue } Z.know = 0
       } else {
-        const w = turn, f = foe(S, w); watch(); await sideline(); if (c.length || v.length) { const L = c.length && (R() < .85 || !v.length) ? pickL(w, c, f) : any(v); watch(L); say(`${nm(S, w)}: "${L}."`, S.who[w]); await wait(500); if (!await put(w, L, VOW.includes(L) ? 0 : val)) { await wait(500); turn = (turn + 1) % N; continue } await wait(250) }
-        if (B.shown() >= f.solve - .06 || !rem(false).length && !rem(true).length) { say(`${nm(S, w)} goes for it...`, S.who[w], "think"); await wait(900); await sideline(); if (R() < f.sure || !rem(false).length) return w; snd.no(); tell(S, w, `${nm(S, w)} misses.`, "miss", "oops"); await wait(600) } else { say(`${nm(S, w)} passes.`, S.who[w]); await wait(350) }
+        const w = turn, f = foe(S, w); watch(); await sideline(); if (c.length || v.length) { const L = c.length && (R() < .85 || !v.length) ? pickL(w, c, f) : any(v); watch(L); say(`${nm(S, w)}: "${L}."`, S.who[w]); await wait(900); if (!await put(w, L, VOW.includes(L) ? 0 : val)) { await wait(900); turn = (turn + 1) % N; continue } await wait(600) }
+        if (B.shown() >= f.solve - .06 || !rem(false).length && !rem(true).length) { say(`${nm(S, w)} goes for it...`, S.who[w], "think"); await wait(900); await sideline(); if (R() < f.sure || !rem(false).length) return w; snd.no(); tell(S, w, `${nm(S, w)} misses.`, "miss", "oops"); await wait(600) } else { say(`${nm(S, w)} passes.`, S.who[w]); await wait(800) }
       }
       turn = (turn + 1) % N
     }
@@ -452,7 +453,7 @@ async function speedSolo(S, p, m = {}) {
 }
 
 /* ---------- Name it early ---------- */
-/* Start with some of the letters. Log: extra letters bought, wrong answers, solved or not. */
+/* Start with some of the letters. Log: extra letters bought, wrong answers, solved or not. o.tick is told the money so far. */
 const early1 = (top, extra, wrong) => Math.max(top / 10, top - extra * top / 10 - wrong * top / 5);
 const opening = l => [.33, .33, .15, .1][l] ?? .15;
 async function early(S, list, o = {}) {
@@ -461,14 +462,14 @@ async function early(S, list, o = {}) {
     const p = list[i]; B.set(p); scene("spot"); pods({ ...S, turn: 0 }); const ord = shuf(B.hidden(), o.seed ? rng(o.seed + i) : Math.random), th = o.blank ? 0 : Math.max(1, Math.round(ord.length * opening(o.l ?? SET.diff))), pick = part && i === part.log.length / 3 ? part : {}; let x = pick.x || 0, w = pick.w || 0, done = 0; ord.slice(0, th + x).forEach(j => B.vis.add(j)); B.paint();
     const v = () => early1(top, x, w), save = gone => { if (kept1(S)) { S.part = { log, x, w, was, gone }; keep(S) } }; if (pick.gone) { w++; done = -1; B.all(); say(`You'd already seen this one: ${full(p)}.`) } else save();
     while (!done) {
-      const more = v() > top / 10 && th + x < ord.length - 1; say(`Puzzle ${i + 1} of ${list.length}. ` + (!more ? "That's as low as it goes. Solve it, or give up." : i ? "Solve now, or pay for another letter." : "There's no clock until you tap Solve."));
-      const a = await ask(`<div class="mid"><span class="big huge">${money(v())}</span><p class="hint">if you solve it right now</p></div><div class="row"><button class="btn pri" type="button" data-v="s">Solve</button><button class="btn" type="button" data-v="m" ${more ? "" : "disabled"}>One more letter<small>costs ${money(top / 10)}</small></button><button class="btn ghost giveup" type="button" data-v="x">Give up</button></div>`, { cls: "open" });
+      const more = v() > top / 10 && th + x < ord.length - 1; say(`Puzzle ${i + 1} of ${list.length}. ` + (!more ? "That's as low as it goes. Solve it, or give up." : once("square") ? "Letters come up one square at a time here, so one you can see may be hiding elsewhere, too." : i ? "Solve now, or pay for another letter." : "There's no clock until you tap Solve."));
+      const a = await ask(`<div class="mid"><span class="big huge">${money(v())}</span><p class="hint">if you solve it right now</p></div><div class="row"><button class="btn pri" type="button" data-v="s">Solve</button><button class="btn" type="button" data-v="m" ${more ? "" : "disabled"}>One more letter<small>${more ? "costs " + money(top / 10) : "none left to buy"}</small></button><button class="btn ghost giveup" type="button" data-v="x">Give up</button></div>`, { cls: "open" });
       if (a === "m") { B.open(ord[th + x]); x++; save(); continue } if (a === "x") { B.all(); say(`It was ${full(p)}.`, "olive", "oops"); done = -1; break }
       const s = B.shown(), had = v(); say(fillIn(p)); const r = await answer(p, { secs: solveSecs(), back: true, open: () => save(1) }); if (r.back) continue; ST.solve[0]++;
       if (r.ok) { ST.solve[1]++; ST.solve[2] += s; done = 1; won++; S.tot[0] += v(); B.win(); quiet(); rig.win(); snd.win(); mood(S, 0, "happy"); plus(0, "+" + money(v())); if (p.words) stub("cross"); if (s <= .5) { stub("half"); stamp(p) } say(`Yes! ${money(v())}, with ${share(s)} up.`, "olive", "happy") }
       else { snd.no(); mood(S, 0, "oops"); w++; if (r.spoiled) { done = -1; say(`It was ${full(p)}.`, "olive", "oops") } else { save(); say(`${r.timeout ? "The clock won that one, not the puzzle." : "Not it."} ${had > v() ? `That cost you ${money(had - v())}.` : `It's still worth ${money(v())}.`}`, "olive", "oops"); await read() } } saveST()
     }
-    log += Math.min(35, x).toString(36) + Math.min(35, w).toString(36) + (done > 0 ? "1" : "0"); catStat(p, done > 0); if (kept1(S)) { S.part = { log, was }; keep(S) } pods({ ...S, turn: 0 });
+    log += Math.min(35, x).toString(36) + Math.min(35, w).toString(36) + (done > 0 ? "1" : "0"); catStat(p, done > 0); if (kept1(S)) { S.part = { log, was }; keep(S) } pods({ ...S, turn: 0 }); o.tick?.(S.tot[0] - was);
     if (i < list.length - 1) await tableau(S, done > 0 ? { count: v(), sub: full(p) } : { mood: "oops", head: "Next time", sub: full(p) }, "Next puzzle")
   }
   const m = S.tot[0] - was; return { log, won, cash: m, show: { mood: won ? "happy" : "oops", ...(m ? { count: m } : { head: "Not this time" }), sub: won ? `${won} of ${list.length} named early` : "Those were stubborn. Buy a letter or two sooner." } }
@@ -525,7 +526,7 @@ async function bonus(S, trio, o = {}) {
   if (chal) { cash = out.cash = a.ok ? 5000 + 500 * Math.floor(left) : 0; S.tot[0] += cash; pods({ ...H, tot: S.tot, turn: 0 }); say(a.ok ? `Solved it: ${p.t}!` : gone ? "You left with the clock running, so this one counts as a miss." : `${a.spoiled ? "" : "Time. "}It was ${p.t}.`, "olive", a.ok ? "happy" : "oops"); out.show = a.ok ? { mood: "happy", count: cash, sub: cheer2(left, secs), mark: left >= 7 ? "Ice water" : "" } : { mood: "oops", head: "So close!", sub: `${p.t}. ${a.spoiled || secs > 12 ? "You'll see the next one sooner." : `${cap(NUM[secs] || String(secs))} seconds is short for everybody.`}` } }
   else {
     say(a.ok ? "You got it! Now, what's in the envelope?" : `${gone ? "You left with the clock running." : a.spoiled ? "Next time." : "Time."} It was ${p.t}. Let's see what you were playing for.`, "olive", a.ok ? "happy" : "oops"); await next("Open the envelope", `<div class="mid">${CAST.envelope("", "").replace('class="env"', 'class="env shut"')}</div>`); S.bonusFor = prize; S.bonusOk = !!a.ok; S.bonusLeft = left; S.bonusPrac = !!o.practice; if (a.ok && !o.practice) S.tot[0] += prize; await prop(CAST.envelope(money(prize), a.ok ? o.practice ? "in practice money" : "all yours" : "next time"), "open", 2100); if (a.ok) { snd.win(); rig.win(); party(80, 1) } else snd.lose();
-    pods({ ...H, tot: S.tot, turn: 0 }); say(a.ok ? `${money(prize)}${o.practice ? " in practice money" : ""}!` : `It held ${money(prize)}. Next time.`, "olive", a.ok ? "happy" : "calm"); out.show = { mood: a.ok ? "happy" : "oops", ...(a.ok ? { count: prize } : { head: money(prize) }), sub: a.ok ? cheer2(left, secs) : `The answer was ${p.t}` }
+    pods({ ...H, tot: S.tot, turn: 0 }); const mil1 = S.mil[0] && prize < 1e6; say(a.ok ? `${money(prize)}${o.practice ? " in practice money" : ""}!${mil1 ? " The million was in another one." : ""}` : `It held ${money(prize)}${mil1 ? ", and the million was in another one" : ""}. Next time.`, "olive", a.ok ? "happy" : "calm"); out.show = { mood: a.ok ? "happy" : "oops", ...(a.ok ? { count: prize } : { head: money(prize) }), sub: a.ok ? cheer2(left, secs) : `The answer was ${p.t}` }
   }
   return out
 }

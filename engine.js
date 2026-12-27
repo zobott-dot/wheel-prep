@@ -123,14 +123,15 @@ for (const e of ["touchend", "click", "keydown"]) addEventListener(e, () => docu
    buttons don't answer. A redraw of the same keys doesn't count, and quick typing is never slowed down. When only the panel changes
    the buttons at the top stay put, so they go on answering; and when nobody has tapped for a while, nothing can be half of a double
    tap and the moment is much shorter. It starts when the change is on the screen: a phone can take half a second to draw something
-   the first time. A press that began too soon doesn't count when the finger lifts, except on the keys. */
-let HIT = 0, EARLY = -1e4; const HOLDS = new Set(), settle = (ms = 350, panelOnly) => {
+   the first time. A press that began too soon doesn't count when the finger lifts, except on the keys. One on the buttons at the top that
+   began in time does count, even if the press itself is what changed the panel. */
+let HIT = 0, EARLY = -1e4, BAR = ""; const HOLDS = new Set(), settle = (ms = 350, panelOnly) => {
   const t = performance.now(), d = panelOnly && t - HIT > 700 ? 180 : ms, h = { end: t + 1500, all: !panelOnly }; for (const x of HOLDS) if (x.end <= t) HOLDS.delete(x);
   HOLDS.add(h); requestAnimationFrame(() => setTimeout(() => h.end = performance.now() + d))
 }, tooSoon = e => { const t = performance.now(), bar = e?.closest?.("#bar"); for (const h of HOLDS) if (h.end > t && (h.all || !bar)) return true; return false };
 for (const e of ["pointerdown", "pointerup", "click", "keydown"]) addEventListener(e, () => HIT = performance.now(), true);
-addEventListener("pointerdown", e => EARLY = tooSoon(e.target) && !e.target.closest?.(".kb") ? performance.now() : -1e4, true); addEventListener("keydown", () => EARLY = -1e4, true);
-addEventListener("click", e => { if (e.isTrusted && (performance.now() - EARLY < 1000 || tooSoon(e.target)) && e.target.closest?.("button,a,label,input,select,summary")) { e.preventDefault(); e.stopImmediatePropagation() } }, true);
+addEventListener("pointerdown", e => { const t = tooSoon(e.target); EARLY = t && !e.target.closest?.(".kb") ? performance.now() : -1e4; BAR = !t && e.target.closest?.("#bar") ? document.body.dataset.view : "" }, true); addEventListener("keydown", () => { EARLY = -1e4; BAR = "" }, true);
+addEventListener("click", e => { if (e.isTrusted && (performance.now() - EARLY < 1000 || tooSoon(e.target) && !(BAR && BAR === document.body.dataset.view)) && e.target.closest?.("button,a,label,input,select,summary")) { e.preventDefault(); e.stopImmediatePropagation() } }, true);
 const TOUCH = matchMedia("(pointer:coarse)").matches;
 
 /* ---------- timers that all stop when a game is left ---------- */
@@ -146,7 +147,7 @@ const FX = kept("fx");
 const fx = (k, ms, whole) => new Promise(r => { const n = FX[k] = (FX[k] || 0) + 1; if (n < 13) mem.set("fx", FX); const g = gen, end = e => { if (e && asleep()) return; undo(t); removeEventListener("pointerdown", end, true); if (g === gen) r() }, t = later(awake(() => end()), fast ? 60 : ms * (n > 10 && !whole ? .5 : 1)); if (!fast) later(() => addEventListener("pointerdown", end, true), 450) });
 /* Long enough to read a line that would otherwise be replaced at once. A tap moves on. */
 const read = (ms = 1500) => fx("read", ms, 1);
-const stopAll = () => { dry(0); release(); T.forEach(clearTimeout); T.clear(); gen++; keyH = null; fast = false; LIVE = STAKE = null; ONNOW.clear(); document.body.classList.remove("kbopen", "typing", "tabbed"); $("#play").classList.remove("dark"); rig.idle(); PAUSED = false; $$("#splash,.plus,.fall,.drape,#help,#hold").forEach(e => e.remove()); MASK.classList.remove("on") };
+const stopAll = () => { dry(0); release(); T.forEach(clearTimeout); T.clear(); gen++; keyH = null; fast = false; LIVE = STAKE = null; ONNOW.clear(); document.body.classList.remove("kbopen", "typing", "tabbed"); $("#play").classList.remove("dark"); $("#board").classList.remove("fade"); wheel.live = null; rig.idle(); PAUSED = false; $$("#splash,.plus,.fall,.drape,#help,#hold").forEach(e => e.remove()); MASK.classList.remove("on") };
 let LIVE = null, STAKE = null; // set while leaving would cost something: the words to say about it
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
 let PAUSED = false; // true while help is open: clocks and toss-up letters wait
@@ -354,6 +355,8 @@ MASK.innerHTML = `<path d="M250 2a248 248 0 1 0 .1 0z${slice(-7.5, 7.5, 240)}" f
 const wheel = {
   live: null, power: .5, dir: 1, lay: [],
   draw(lay) { this.lay = lay; drawWheel(WH, lay) },
+  /* already stopped at a peg, for a game that's picked up again */
+  at(peg) { WH.rot = -(Math.floor(peg / 3) * 15 - 5 + peg % 3 * 5); WH.style.transform = `rotate(${WH.rot}deg)` },
   /* Which wedge comes up is decided before the wheel moves. A harder flick only makes the ride longer. */
   spin(peg, ms = 3000, keep) {
     const pw = this.power, dir = this.dir; this.power = .5; this.dir = 1; ms *= .8 + pw * .5; if (fast || calm.matches) ms = 260;
@@ -499,10 +502,11 @@ function wireCmd(parse, done, miss = unheard) {
   c.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") go() })
 }
 /* Show buttons, wait for one. Resolves with its data-v, or null when time runs out. */
+let MIC = -1e4; // when the last spoken move went in, while the phone's keyboard was still up
 function ask(html, o = {}) {
   return new Promise(res => {
     panel(html, o.cls ?? "sheet"); let c, d = 0, late = 0; const g = gen;
-    const done = v => { if (d || g !== gen) return; d = 1; c?.off(); P.onclick = null; wheel.live = null; keyH = null; document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); res(v) };
+    const done = v => { if (d || g !== gen) return; d = 1; c?.off(); P.onclick = null; wheel.live = null; keyH = null; if (document.activeElement?.id === "cmd") MIC = performance.now(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); res(v) };
     P.onclick = e => { const b = e.target.closest("[data-v]"); if (b && !b.disabled) { snd.pop(); done(b.dataset.v) } };
     if (o.wheel) wheel.live = () => { if (P.querySelector('[data-v="spin"]:not(:disabled)')) done("spin") };
     keyH = k => { const b = k === "Enter" || k === " " ? P.querySelector(".pri[data-v]") : P.querySelector(`[data-v="${k}"]`); if (b && !b.disabled) done(b.dataset.v) };
@@ -534,32 +538,33 @@ function answer(p, o = {}) {
   /* every letter is up already, so there's nothing left to answer */
   if (!B.hidden().length) return Promise.resolve({ ok: true, left: o.secs || 0, two: 0 });
   return new Promise(res => {
-    let d = 0, late = 0, two = 0, slip = 0, moved = 0, typed = null, lag = false; const c = o.secs ? Clock(o.secs, up) : NOCLOCK, g = gen;
-    const fin = r => { if (d || g !== gen) return; d = 1; c.off(); document.body.classList.remove("typing"); keyH = null; P.onclick = P.onpointerdown = null; P.replaceChildren(); P.className = ""; if (!r.keep) B.stop(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); fit(); res({ ok: false, left: c.left, two, ...r }) };
+    /* M: how this answer is being given. It's what the screen shows, even if the setting was just changed in another tab */
+    let d = 0, late = 0, two = 0, slip = 0, moved = 0, typed = null, lag = false, M = SET.ans; const still1 = {}, unlag = () => { lag = false; ONNOW.delete(still1) }; const c = o.secs ? Clock(o.secs, up) : NOCLOCK, g = gen;
+    const fin = r => { if (d || g !== gen) return; d = 1; unlag(); c.off(); document.body.classList.remove("typing"); keyH = null; P.onclick = P.onpointerdown = null; P.replaceChildren(); P.className = ""; if (!r.keep) B.stop(); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); fit(); res({ ok: false, left: c.left, two, ...r }) };
     function up() {
-      if (SET.ans === "type" && Object.keys(B.g).length) { if (B.full()) return fin({ ok: B.right(), timeout: !B.right() }); if (!late) { late = 1; say("Time! Go on, finish the word you started.", "olive", "wow"); return c.add(o.multi ? 4 : 6) } }
-      if (SET.ans === "speak") { const i = $("#spk"); if (i && i.value.trim()) { if (matches(i.value, p)) return fin({ ok: true }); if (!late) { late = 1; return c.add(3) } } }
+      if (M === "type" && Object.keys(B.g).length) { if (B.full()) return fin({ ok: B.right(), timeout: !B.right() }); if (!late) { late = 1; say("Time! Go on, finish the word you started.", "olive", "wow"); return c.add(o.multi ? 4 : 6) } }
+      if (M === "speak") { const i = $("#spk"); if (i && i.value.trim()) { if (matches(i.value, p)) return fin({ ok: true }); if (!late) { late = 1; return c.add(3) } } }
       fin({ timeout: true })
     }
     const again = () => { snd.no(); B.shake() }, more = () => o.multi || o.second && !two && (two = 1, say(o.second, "olive", "wow"), true);
     /* One slipped finger isn't a wrong answer: it gets a second look, once. The very same answer can't be locked in again after that. */
     let nope = "", since = 0; const same = x => x === nope && (performance.now() - since < 900 || again(), true), off2 = x => { nope = x; since = performance.now() };
     let todo = [], held = 0; const close1 = () => {
-      const bad = B.blanks.filter(i => B.g[i] !== B.t[i]), n = bad.length; if (slip || o.multi || B.blanks.length < 3 || n > Math.max(1, Math.floor(B.blanks.length / 7))) return false; slip = 1; again(); if (o.secs) { if (c.left < 8) c.add(8 - c.left); c.hold(); held = 1 }
+      const bad = B.blanks.filter(i => B.g[i] !== B.t[i]), n = bad.length; if (slip || o.multi || B.blanks.length < 3 || n > Math.max(1, Math.floor(B.blanks.length / 7))) return false; slip = 1; again(); if (o.secs) { if (c.left < 8) c.left = 8; c.hold(); c.draw(); held = 1 }
       /* a neighbor on the keyboard, or two letters swapped, was a thumb and not a guess: go straight to it */
       const swap = n === 2 && B.g[bad[0]] === B.t[bad[1]] && B.g[bad[1]] === B.t[bad[0]], thumb = swap || bad.every(i => besideKey(B.g[i], B.t[i])); if (thumb) { todo = bad; B.fix = 1; B.at(bad[0]) } else B.one = 1; say(thumb ? n > 1 ? "So close! A finger slipped. I've put you right on it: type those two again." : "So close! A finger slipped. I've put you right on it." : "So close! One letter is off. Tap its tile, then type the right one.", "olive", "wow"); return true
     };
     const lock = () => {
-      if (SET.ans === "type") { if (!B.best()) return; const mine = JSON.stringify(B.g); if (same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
+      if (M === "type") { if (!B.best()) return; const mine = JSON.stringify(B.g); if (same(mine)) return; if (B.right()) return fin({ ok: true }); if (close1()) return off2(mine); if (!more()) return fin({}); again(); B.start(); $("#lock").disabled = true; return }
       const i = $("#spk"); if (!i?.value.trim() || same(i.value)) return; if (matches(i.value, p)) return fin({ ok: true });
       /* a phone mishears more often than people misspeak: the first near miss gets a second look, and time to say it again */
       if (!slip && almost(i.value, p)) { slip = 1; again(); if (o.secs && c.left < 8 && !o.multi) c.add(8 - c.left); say("So close! Say it once more, or fix it here.", "olive", "wow"); $("#spkN").hidden = false; i.focus(); return off2(i.value) }
       if (!more()) return fin({}); again(); i.value = ""; $("#spkN").hidden = true; i.placeholder = o.second ? "Not it. One more try, for half." : "Not it. Say another."; i.focus()
     };
     /* The right answer goes in by itself. Nobody loses a puzzle to a button. */
-    const key = k => { if (d || SET.ans !== "type") return; if (held) { held = 0; c.go() } if (k === "Backspace") B.del(); else if (k === "Enter") return lock(); else if (/^[A-Z]$/.test(k)) { B.type(k); snd.pop(); if (B.done()) return fin({ ok: true }); if (todo.length > 1) { todo = todo.slice(1); B.at(todo[0]) } else if (todo.length) { todo = []; B.fix = 0; B.paint() } if (o.multi && B.full()) lock() } const b = $("#lock"); if (b) b.disabled = !B.ready() };
+    const key = k => { if (d || M !== "type") return; if (held) { held = 0; c.go() } if (k === "Backspace") B.del(); else if (k === "Enter") return lock(); else if (/^[A-Z]$/.test(k)) { B.type(k); snd.pop(); if (B.done()) return fin({ ok: true }); if (todo.length > 1) { todo = todo.slice(1); B.at(todo[0]) } else if (todo.length) { todo = []; B.fix = 0; B.paint() } if (o.multi && B.full()) lock() } const b = $("#lock"); if (b) b.disabled = !B.ready() };
     const draw = first => {
-      const m = SET.ans; if (B.fill) { if (Object.keys(B.g).length) typed = { ...B.g }; B.stop() }
+      const m = M = SET.ans; if (B.fill) { if (Object.keys(B.g).length) typed = { ...B.g }; B.stop() }
       const seg = `<div class="seg how" role="group" aria-label="How to answer">${[["type", "Type it"], ["speak", "Speak to phone"], ["aloud", "Say it aloud"]].map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${m === k}">${l}</button>`).join("")}</div>`;
       const foot = `<div class="row">${o.back ? '<button class="btn ghost" type="button" data-b="1">Never mind</button>' : o.pass ? '<button class="btn ghost" type="button" data-x="1">Skip it</button>' : ""}<button class="btn ghost howb" type="button" data-how="1">${m === "type" ? "Say it" : "Type it"}<small>instead</small></button><button class="btn pri" type="button" id="lock">${m === "aloud" ? "I said it" : "Lock it in"}</button></div>`;
       panel(seg + (m === "type" ? `<div class="kb">${["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].map((r, i) => `<div>${[...r].map(l => `<button type="button" data-k="${l}">${l}</button>`).join("")}${i === 2 ? '<button type="button" class="del" data-k="Backspace">Erase</button>' : ""}</div>`).join("")}</div>`
@@ -568,32 +573,33 @@ function answer(p, o = {}) {
       c.draw();
       if (m === "type") { B.start(!!o.whole); if (typed) { B.back(typed); typed = null } $("#lock").disabled = !B.ready() }
       if (m === "speak") {
-        const i = $("#spk"), off1 = () => { if (lag) { lag = false; i.placeholder = "Now the microphone key"; if (!d) c.go() } }; kbFocus(i); if (o.said) { i.value = o.said.trim(); o.said = "" }
-        /* An iPhone only brings up its keyboard for a tap. In a round that starts by itself, the clock waits a moment for one. */
-        if (!TOUCH || performance.now() - TAP < 300) { if (first) i.focus({ preventScroll: true }) } else if (first && o.secs) { lag = true; c.hold(); i.placeholder = "Tap here to start, then the microphone"; i.addEventListener("focus", off1, { once: true }); later(off1, 3000) }
+        const i = $("#spk"), off1 = () => { if (lag) { unlag(); i.placeholder = "Now the microphone key"; if (!d) c.go() } }, hold1 = (on, words) => { lag = true; c.hold(); ONNOW.add(still1); i.placeholder = words; i.addEventListener(on, off1, { once: true }); later(awake(off1), 3000) }; kbFocus(i); if (o.said) { i.value = o.said.trim(); o.said = "" }
+        /* An iPhone only brings up its keyboard for a tap. In a round that starts by itself, the clock waits a moment for one. Somebody who
+           said "solve" has the keyboard up already, and it stays up when the cursor goes straight on to the next box. */
+        if (!TOUCH || performance.now() - TAP < 300) { if (first) i.focus({ preventScroll: true }) } else if (first && performance.now() - MIC < 100) { i.focus({ preventScroll: true }); o.secs ? hold1("input", "Now the microphone key") : i.placeholder = "Now the microphone key" } else if (first && o.secs) hold1("focus", "Tap here to start, then the microphone")
         i.addEventListener("input", () => { $("#spkN").hidden = true; if (matches(i.value, p)) fin({ ok: true }) }); i.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") lock() })
       }
     };
     const honor = () => {
-      c.hold(); o.open?.(); const was = new Set(B.vis); B.all(); keyH = null; say("There it is. Did you have it, word for word?", "olive", "think");
+      unlag(); c.hold(); o.open?.(); const was = new Set(B.vis); B.all(); keyH = null; say("There it is. Did you have it, word for word?", "olive", "think");
       panel(`<div class="mid"><span class="big">Was that it?</span><p class="hint">Word for word, nothing added, nothing left out.</p></div><div class="row"><button class="btn pri" type="button" data-h="1">Yes, exactly</button><button class="btn" type="button" data-h="0">Not quite</button></div>`);
       P.onclick = e => { const b = e.target.closest("[data-h]"); if (!b) return; const ok = b.dataset.h === "1"; if (ok || o.peek) { B.vis = was; B.paint() } fin(ok ? { ok: true } : { spoiled: true, keep: !o.peek }) }
     };
     /* Letters go in as the finger lands: with two thumbs, Safari only reports a click when nothing else is touching the glass */
     P.onpointerdown = e => { const b = e.target.closest?.(".kb button"); if (!b || b.disabled || e.button > 0 || tooSoon()) return; b.hit = performance.now(); key(b.dataset.k); if (b.dataset.k !== "Backspace") return;
       /* held down, Erase starts the answer over */
-      const h = later(() => { if (d || SET.ans !== "type" || !Object.keys(B.g).length) return; todo = []; B.start(); snd.small(); const l = $("#lock"); if (l) l.disabled = true }, 550), up1 = () => undo(h); for (const x of ["pointerup", "pointercancel"]) addEventListener(x, up1, { once: true }) };
+      const h = later(() => { if (d || M !== "type" || !Object.keys(B.g).length) return; todo = []; B.start(); snd.small(); const l = $("#lock"); if (l) l.disabled = true }, 550), up1 = () => undo(h); for (const x of ["pointerup", "pointercancel"]) addEventListener(x, up1, { once: true }) };
     P.onclick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled) return;
       if (b.id === "spkX") { const i = $("#spk"); i.value = ""; i.placeholder = "Say the whole answer"; $("#spkN").hidden = true; i.focus(); return }
       if (b.dataset.m || b.dataset.how) {
-        const to = b.dataset.m || (SET.ans === "type" ? SET.say || "aloud" : "type"); if (to === SET.ans) return; SET.say = to === "type" ? SET.ans : to; SET.ans = to; saveSet(); if (held) { held = 0; c.go() }
+        const to = b.dataset.m || (M === "type" ? SET.say || "aloud" : "type"); if (to === M) return; SET.say = to === "type" ? M : to; SET.ans = to; saveSet(); if (held) { held = 0; c.go() }
         /* changing your mind once costs no time, except where time left is money */
         if (o.secs >= 10 && !o.multi && !o.second && !moved) { moved = 1; const all = Math.max(o.secs, solveSecs()); if (c.left < all) c.add(all - c.left) } if (o.line !== 0) say(o.line ? o.line() : fillIn(p)); document.activeElement?.blur?.(); document.body.classList.remove("kbopen"); return draw(true)
       }
       if (b.dataset.b) return fin({ back: true }); if (b.dataset.x) return fin({ pass: 1 });
       if (b.dataset.k) { if (performance.now() - (b.hit ?? -1e4) < 1500) { b.hit = -1e4; return } return key(b.dataset.k) }
-      if (b.id === "lock") SET.ans === "aloud" ? honor() : lock()
+      if (b.id === "lock") M === "aloud" ? honor() : lock()
     };
     draw(true); keyH = key; if (!lag) c.go()
   })
